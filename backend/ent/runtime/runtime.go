@@ -1155,6 +1155,10 @@ func init() {
 	groupDescClaudeCodeOnly := groupFields[41].Descriptor()
 	// group.DefaultClaudeCodeOnly holds the default value on creation for the claude_code_only field.
 	group.DefaultClaudeCodeOnly = groupDescClaudeCodeOnly.Default.(bool)
+	// groupDescCodexOnly is the schema descriptor for codex_only field.
+	groupDescCodexOnly := groupFields[41].Descriptor()
+	// group.DefaultCodexOnly holds the default value on creation for the codex_only field.
+	group.DefaultCodexOnly = groupDescCodexOnly.Default.(bool)
 	// groupDescModelRoutingEnabled is the schema descriptor for model_routing_enabled field.
 	groupDescModelRoutingEnabled := groupFields[45].Descriptor()
 	// group.DefaultModelRoutingEnabled holds the default value on creation for the model_routing_enabled field.
