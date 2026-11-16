@@ -498,6 +498,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	}
 	service.MarkOpenAIRequestBodyJSONValidated(c)
 
+	if !h.prepareCodexGroupRouting(c, apiKey, body) {
+		return
+	}
 	// 单次只读扫描顶层校验与路由字段，避免对大请求体重复调用 gjson.GetBytes。
 	ingressFields := parseOpenAIResponsesIngressFields(body)
 	if !ingressFields.ModelValid {
@@ -573,7 +576,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		}
 		groupID := int64(0)
 		if apiKey.GroupID != nil {
-			groupID = *apiKey.GroupID
+			groupID = *service.OpenAIRoutingGroupID(c.Request.Context(), apiKey.GroupID)
 		}
 		owned, ownershipErr := h.gatewayService.ValidateOpenAIHTTPResponseOwner(
 			c.Request.Context(),
@@ -1413,6 +1416,9 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 		return
 	}
 
+	if !h.prepareCodexGroupRouting(c, apiKey, body) {
+		return
+	}
 	modelResult := gjson.GetBytes(body, "model")
 	if !modelResult.Exists() || modelResult.Type != gjson.String || modelResult.String() == "" {
 		h.anthropicErrorResponse(c, http.StatusBadRequest, "invalid_request_error", "model is required")
@@ -3026,6 +3032,18 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 		closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, "invalid JSON payload")
 		return
 	}
+	routingCtx, routingErr := h.gatewayService.WithCodexGroupRouting(c, apiKey.Group, firstMessage)
+	if routingErr != nil {
+		if errors.Is(routingErr, service.ErrCodexOnly) {
+			service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalPolicyDenied)
+			closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, routingErr.Error())
+		} else {
+			closeOpenAIClientWS(wsConn, coderws.StatusTryAgainLater, "Codex fallback group is unavailable")
+		}
+		return
+	}
+	ctx = routingCtx
+	c.Request = c.Request.WithContext(ctx)
 	reqModel := strings.TrimSpace(gjson.GetBytes(firstMessage, "model").String())
 	if reqModel == "" {
 		closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, "model is required in first response.create payload")
