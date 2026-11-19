@@ -454,7 +454,7 @@ func (s *OpenAIGatewayService) ForwardAsAnthropic(
 		if buildErr != nil {
 			return nil, buildErr
 		}
-		resp, err = s.doOpenAIUpstream(upstreamReq, proxyURL, account)
+		resp, err = s.doOpenAIUpstreamWithClientKeepalive(c, clientStream, anthropicUpstreamWaitPing, upstreamReq, proxyURL, account)
 		if err != nil {
 			if resp != nil && resp.Body != nil {
 				_ = resp.Body.Close()
