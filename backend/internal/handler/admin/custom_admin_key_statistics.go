@@ -93,7 +93,11 @@ func (h *AccountHandler) scopedAdminStatistics(c *gin.Context) bool {
 		}
 		// 不读取全权批量缓存，避免不同权限共享 ETag 或未裁剪结果。
 		if action == "accounts.stats.read" {
-			stats, err := h.accountUsageService.GetTodayStatsBatch(c.Request.Context(), ids)
+			start, end, ok := accountStatsBatchWindow(c)
+			if !ok {
+				return true
+			}
+			stats, err := h.accountUsageService.GetDayStatsBatch(c.Request.Context(), ids, start, end)
 			if err != nil {
 				response.Error(c, 502, "账户统计查询失败")
 				return true
