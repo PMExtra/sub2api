@@ -249,8 +249,9 @@ func TestForwardAlphaSearchAPIKeyMapsModelAndFailsOverOnBadRequest(t *testing.T)
 	body := []byte(`{"id":"search-session","model":"gpt-5.6-sol","commands":{"search_query":[{"q":"news"}]}}`)
 	recorder := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(recorder)
-	c.Request = httptest.NewRequest(http.MethodPost, "/alpha/search", bytes.NewReader(body))
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/alpha/search", bytes.NewReader(body))
 	c.Request.Header.Set("Content-Type", "application/json")
+	c.Request.Header.Set("User-Agent", "search-client/1.0")
 
 	upstreamBody := `{"error":{"type":"invalid_request_error","message":"search command is not supported by this relay"}}`
 	upstream := &httpUpstreamRecorder{resp: &http.Response{
@@ -268,6 +269,7 @@ func TestForwardAlphaSearchAPIKeyMapsModelAndFailsOverOnBadRequest(t *testing.T)
 		ID:       7,
 		Platform: PlatformOpenAI,
 		Type:     AccountTypeAPIKey,
+		Extra:    map[string]any{"openai_passthrough": true},
 		Credentials: map[string]any{
 			"api_key":  "sk-test",
 			"base_url": "https://compat.example/v4",
@@ -289,6 +291,7 @@ func TestForwardAlphaSearchAPIKeyMapsModelAndFailsOverOnBadRequest(t *testing.T)
 	require.Zero(t, repo.setErrorCalls)
 	require.Equal(t, "https://compat.example/v4/alpha/search", upstream.lastReq.URL.String())
 	require.Equal(t, "Bearer sk-test", upstream.lastReq.Header.Get("Authorization"))
+	require.Equal(t, "search-client/1.0", upstream.lastReq.Header.Get("User-Agent"))
 	require.Equal(t, "upstream-5.6", gjson.GetBytes(upstream.lastBody, "model").String())
 	require.True(t, gjson.GetBytes(upstream.lastBody, "commands.search_query").IsArray())
 }
