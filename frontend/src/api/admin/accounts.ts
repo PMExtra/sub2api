@@ -574,14 +574,14 @@ export interface BatchTodayStatsResponse {
 }
 
 /**
- * 批量获取多个账号的今日统计
+ * 批量获取多个账号的指定日期统计，默认查询今天
  * @param accountIds - 账号 ID 列表
  * @returns 以账号 ID（字符串）为键的统计映射
  */
-export async function getBatchTodayStats(accountIds: number[]): Promise<BatchTodayStatsResponse> {
+export async function getBatchTodayStats(accountIds: number[], day?: 'today' | 'yesterday'): Promise<BatchTodayStatsResponse> {
   const { data } = await apiClient.post<BatchTodayStatsResponse>('/admin/accounts/today-stats/batch', {
     account_ids: accountIds
-  })
+  }, { params: day ? { day } : undefined })
   return data
 }
 
