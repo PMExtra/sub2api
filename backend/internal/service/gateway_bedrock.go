@@ -196,9 +196,9 @@ func (s *GatewayService) executeBedrockUpstream(
 	for attempt := 1; attempt <= maxRetryAttempts; attempt++ {
 		var upstreamReq *http.Request
 		if account.IsBedrockAPIKey() {
-			upstreamReq, err = s.buildUpstreamRequestBedrockAPIKey(ctx, body, modelID, region, stream, apiKey)
+			upstreamReq, err = s.buildUpstreamRequestBedrockAPIKey(ctx, c, body, modelID, region, stream, apiKey)
 		} else {
-			upstreamReq, err = s.buildUpstreamRequestBedrock(ctx, body, modelID, region, stream, signer)
+			upstreamReq, err = s.buildUpstreamRequestBedrock(ctx, c, body, modelID, region, stream, signer)
 		}
 		if err != nil {
 			return nil, err
@@ -347,6 +347,7 @@ func (s *GatewayService) handleBedrockUpstreamErrors(
 // buildUpstreamRequestBedrock 构建 Bedrock 上游请求
 func (s *GatewayService) buildUpstreamRequestBedrock(
 	ctx context.Context,
+	c *gin.Context,
 	body []byte,
 	modelID string,
 	region string,
@@ -362,6 +363,7 @@ func (s *GatewayService) buildUpstreamRequestBedrock(
 
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
+	forwardUserAgent(req.Header, c)
 
 	// SigV4 签名
 	if err := signer.SignRequest(ctx, req, body); err != nil {
@@ -374,6 +376,7 @@ func (s *GatewayService) buildUpstreamRequestBedrock(
 // buildUpstreamRequestBedrockAPIKey 构建 Bedrock API Key (Bearer Token) 上游请求
 func (s *GatewayService) buildUpstreamRequestBedrockAPIKey(
 	ctx context.Context,
+	c *gin.Context,
 	body []byte,
 	modelID string,
 	region string,
@@ -389,6 +392,7 @@ func (s *GatewayService) buildUpstreamRequestBedrockAPIKey(
 
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
+	forwardUserAgent(req.Header, c)
 	req.Header.Set("Authorization", "Bearer "+apiKey)
 
 	return req, nil

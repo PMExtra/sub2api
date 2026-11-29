@@ -25,6 +25,7 @@ func TestSeedanceNativeForwarding(t *testing.T) {
 	upstream := &grokMediaContentUpstreamStub{response: grokMediaContentStatusResponse(`{"id":"task-1"}`)}
 	svc := &OpenAIGatewayService{httpUpstream: upstream}
 	c, w := grokMediaContentTestContext(http.MethodPost, "/api/v3/contents/generations/tasks", nil)
+	c.Request.Header.Set("User-Agent", "video-client/1.0")
 	result, err := svc.ForwardSeedance(context.Background(), c, seedanceTestAccount(), SeedanceEndpointCreate, "", body)
 	require.NoError(t, err)
 	require.JSONEq(t, `{"id":"task-1"}`, w.Body.String())
@@ -34,6 +35,7 @@ func TestSeedanceNativeForwarding(t *testing.T) {
 	require.Equal(t, "ep-seedance", result.UpstreamModel)
 	require.Equal(t, "https://ark.cn-beijing.volces.com/api/v3/contents/generations/tasks", upstream.request.URL.String())
 	require.Equal(t, "Bearer ark-secret", upstream.request.Header.Get("Authorization"))
+	require.Equal(t, "video-client/1.0", upstream.request.Header.Get("User-Agent"))
 	forwarded, err := io.ReadAll(upstream.request.Body)
 	require.NoError(t, err)
 	require.Equal(t, "ep-seedance", gjson.GetBytes(forwarded, "model").String())

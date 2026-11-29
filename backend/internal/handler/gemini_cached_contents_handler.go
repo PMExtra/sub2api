@@ -235,7 +235,7 @@ func (h *GatewayHandler) GeminiCachedContentsCreate(c *gin.Context) {
 			return
 		}
 
-		upstream, err := svc.CreateUpstream(c.Request.Context(), account, req, mappedModel, publicID, ttl)
+		upstream, err := svc.CreateUpstream(service.WithForwardedUserAgent(c.Request.Context(), c.Request.UserAgent()), account, req, mappedModel, publicID, ttl)
 		accountReleaseFunc()
 		if err != nil {
 			var upErr *service.GeminiCachedContentUpstreamError
@@ -473,7 +473,7 @@ func (h *GatewayHandler) GeminiCachedContentsPatch(c *gin.Context) {
 		}
 		return
 	}
-	upstream, err := svc.PatchUpstream(c.Request.Context(), account, record, ttl)
+	upstream, err := svc.PatchUpstream(service.WithForwardedUserAgent(c.Request.Context(), c.Request.UserAgent()), account, record, ttl)
 	if err != nil {
 		var upErr *service.GeminiCachedContentUpstreamError
 		upstreamRejected := errors.As(err, &upErr)
@@ -540,7 +540,7 @@ func (h *GatewayHandler) GeminiCachedContentsDelete(c *gin.Context) {
 	}
 	if account != nil {
 		setOpsSelectedAccount(c, account.ID, account.Platform)
-		if err := svc.DeleteUpstream(c.Request.Context(), account, record); err != nil {
+		if err := svc.DeleteUpstream(service.WithForwardedUserAgent(c.Request.Context(), c.Request.UserAgent()), account, record); err != nil {
 			var upErr *service.GeminiCachedContentUpstreamError
 			if !errors.As(err, &upErr) {
 				reqLog.Warn("gemini.cached_content.upstream_delete_error", zap.Int64("account_id", account.ID), zap.Error(err))

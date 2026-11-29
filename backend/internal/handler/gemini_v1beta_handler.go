@@ -106,7 +106,7 @@ func (h *GatewayHandler) GeminiV1BetaListModels(c *gin.Context) {
 		return
 	}
 
-	res, err := h.geminiCompatService.ForwardListModels(c.Request.Context(), account)
+	res, err := h.geminiCompatService.ForwardListModels(service.WithForwardedUserAgent(c.Request.Context(), c.Request.UserAgent()), account)
 	if err != nil {
 		googleError(c, http.StatusBadGateway, err.Error())
 		return
@@ -304,7 +304,7 @@ func (h *GatewayHandler) GeminiV1BetaGetModel(c *gin.Context) {
 		return
 	}
 
-	res, err := h.geminiCompatService.ForwardGetModel(c.Request.Context(), account, modelName)
+	res, err := h.geminiCompatService.ForwardGetModel(service.WithForwardedUserAgent(c.Request.Context(), c.Request.UserAgent()), account, modelName)
 	if err != nil {
 		googleError(c, http.StatusBadGateway, err.Error())
 		return

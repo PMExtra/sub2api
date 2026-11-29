@@ -232,6 +232,7 @@ func (s *GatewayService) buildUpstreamRequest(ctx context.Context, c *gin.Contex
 
 	// 账号级请求头覆写（仅 anthropic/openai api_key 账号启用时生效；OAuth 路径 no-op）。
 	// 放在所有 header 逻辑之后，确保配置值对同名头拥有最终决定权。
+	forwardUserAgent(req.Header, c)
 	account.ApplyHeaderOverrides(req.Context(), req.Header)
 	filterSonnet55ToolsetBetaHeader(req.Header, body, modelID)
 
@@ -374,6 +375,7 @@ func (s *GatewayService) buildUpstreamRequestAnthropicVertex(
 	req.Header.Del("anthropic-version")
 	setHeaderRaw(req.Header, "authorization", "Bearer "+token)
 	setHeaderRaw(req.Header, "content-type", "application/json")
+	forwardUserAgent(req.Header, c)
 
 	// 覆盖上面白名单 loop 写入的原始 client anthropic-beta，使用过滤后的最终值。
 	// finalBeta 为空（全部被剥离）时不下发该 header，与 Vertex 无 beta 请求一致。

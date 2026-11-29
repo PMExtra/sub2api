@@ -312,6 +312,7 @@ func (s *GeminiMessagesCompatService) doGeminiModelsGET(req *http.Request, accou
 		proxyURL = account.Proxy.URL()
 	}
 
+	applyContextUserAgent(req.Context(), req.Header)
 	resp, err := s.httpUpstream.Do(req, proxyURL, account.ID, account.Concurrency)
 	if err != nil {
 		return nil, err

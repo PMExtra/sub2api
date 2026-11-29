@@ -57,6 +57,7 @@ func (s *GatewayService) ForwardSystemOne(ctx context.Context, c *gin.Context, a
 	if err != nil {
 		return nil, err
 	}
+	forwardUserAgent(req.Header, c)
 	upstreamURL := req.URL.Scheme + "://" + req.URL.Host + req.URL.Path
 	proxyURL := ""
 	if account.ProxyID != nil && account.Proxy != nil {

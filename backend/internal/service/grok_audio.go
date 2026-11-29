@@ -86,6 +86,7 @@ func (s *OpenAIGatewayService) ForwardGrokVoice(ctx context.Context, c *gin.Cont
 	if account.IsGrokOAuth() && isGrokCLIProxyTarget(targetURL) {
 		applyGrokCLIHeaders(req.Header)
 	}
+	forwardUserAgent(req.Header, c)
 	account.ApplyHeaderOverrides(req.Context(), req.Header)
 
 	proxyURL := ""
@@ -129,6 +130,9 @@ func (s *OpenAIGatewayService) ProxyGrokRealtime(ctx context.Context, c *gin.Con
 	}
 	if account.Platform != PlatformGrok {
 		return false, fmt.Errorf("account platform %s is not supported for grok realtime", account.Platform)
+	}
+	if c != nil && c.Request != nil {
+		ctx = WithForwardedUserAgent(ctx, c.Request.UserAgent())
 	}
 	upstream, err := s.OpenGrokRealtime(ctx, account, token, model)
 	if err != nil {
@@ -177,6 +181,7 @@ func (s *OpenAIGatewayService) OpenGrokRealtime(ctx context.Context, account *Ac
 	if account.IsGrokOAuth() && isGrokCLIProxyTarget(u.String()) {
 		applyGrokCLIHeaders(headers)
 	}
+	applyContextUserAgent(ctx, headers)
 	account.ApplyHeaderOverrides(ctx, headers)
 	proxyURL := ""
 	if account.ProxyID != nil && account.Proxy != nil {

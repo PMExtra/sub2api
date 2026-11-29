@@ -24,7 +24,7 @@ func (h *GatewayHandler) pinnedOpenAIModels(c *gin.Context, group *service.Group
 		etag = "" // A collection ETag cannot validate a single-model representation.
 	}
 	response, account, err := h.openAIGatewayService.FetchPinnedOpenAIModelsList(
-		c.Request.Context(), group, h.maxAccountSwitches, etag,
+		service.WithForwardedUserAgent(c.Request.Context(), c.Request.UserAgent()), group, h.maxAccountSwitches, etag,
 	)
 	if c.Request.Context().Err() != nil {
 		return
