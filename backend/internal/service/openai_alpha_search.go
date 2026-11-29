@@ -390,6 +390,17 @@ func (s *OpenAIGatewayService) buildOpenAIAlphaSearchRequest(ctx context.Context
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 
+	switch account.Type {
+	case AccountTypeOAuth, AccountTypeAPIKey:
+		userAgent := account.GetOpenAIUserAgent()
+		if userAgent == "" {
+			userAgent = openAIAlphaSearchInboundHeader(c, "User-Agent")
+		}
+		if userAgent != "" {
+			req.Header.Set("User-Agent", userAgent)
+		}
+	}
+
 	if account.Type == AccountTypeOAuth {
 		req.Host = "chatgpt.com"
 		if err := resolveAndSetOpenAIChatGPTAccountHeaders(ctx, s.accountRepo, req.Header, account); err != nil {
@@ -411,14 +422,7 @@ func (s *OpenAIGatewayService) buildOpenAIAlphaSearchRequest(ctx context.Context
 		} else {
 			req.Header.Set("Originator", canonical.originator)
 		}
-		if customUA := account.GetOpenAIUserAgent(); customUA != "" {
-			req.Header.Set("User-Agent", customUA)
-		} else if userAgent := openAIAlphaSearchInboundHeader(c, "User-Agent"); userAgent != "" {
-			req.Header.Set("User-Agent", userAgent)
-		} else {
-			req.Header.Set("User-Agent", canonical.userAgent)
-		}
-		if s.cfg != nil && s.cfg.Gateway.ForceCodexCLI {
+		if req.Header.Get("User-Agent") == "" || (s.cfg != nil && s.cfg.Gateway.ForceCodexCLI) {
 			req.Header.Set("User-Agent", canonical.userAgent)
 		}
 		enforceCodexIdentityHeadersWithUA(req.Header, s.codexIdentityOverrideUA(account))
