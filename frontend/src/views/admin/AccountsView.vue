@@ -312,6 +312,7 @@
           <template #cell-today_stats="{ row }">
             <AccountTodayStatsCell
               :stats="todayStatsByAccountId[String(row.id)] ?? null"
+              :show-user-cost="showUserCost"
               :loading="todayStatsLoading"
               :error="todayStatsError"
             />
@@ -328,6 +329,8 @@
           <template #cell-usage="{ row }">
             <AccountUsageCell
               :account="row"
+              :show-referrals="showOpenAIReferrals"
+              :show-user-cost="showUserCost"
               :today-stats="todayStatsByAccountId[String(row.id)] ?? null"
               :today-stats-loading="todayStatsLoading"
               :manual-refresh-token="usageManualRefreshToken"
@@ -471,7 +474,7 @@
     <EditAccountModal :show="showEdit" :account="edAcc" :proxies="proxies" :groups="groups" @close="showEdit = false" @updated="handleAccountUpdated" />
     <ReAuthAccountModal :show="showReAuth" :account="reAuthAcc" @close="closeReAuthModal" @reauthorized="handleAccountUpdated" />
     <AccountTestModal :show="showTest" :account="testingAcc" @close="closeTestModal" />
-    <AccountStatsModal :show="showStats" :account="statsAcc" @close="closeStatsModal" />
+    <AccountStatsModal :show="showStats" :account="statsAcc" :show-user-cost="showUserCost" @close="closeStatsModal" />
     <ScheduledTestsPanel :show="showSchedulePanel" :account-id="scheduleAcc?.id ?? null" :model-options="scheduleModelOptions" @close="closeSchedulePanel" />
     <AccountActionMenu :show="menu.show" :account="menu.acc" :anchor-rect="menu.anchorRect" @close="menu.show = false" @test="handleTest" @stats="handleViewStats" @schedule="handleSchedule" @duplicate="handleDuplicateAccount" @reauth="handleReAuth" @refresh-token="handleRefresh" @recover-state="handleRecoverState" @reset-quota="handleResetQuota" @set-privacy="handleSetPrivacy" @create-spark-shadow="handleCreateSparkShadow" />
     <SyncFromCrsModal :show="showSync" @close="showSync = false" @synced="reload" />
@@ -668,6 +671,8 @@ const exportingData = ref(false)
 const probingUpstreamBilling = reactive(new Set<number>())
 const syncingUpstreamGroup = reactive(new Set<number>())
 const upstreamBillingProbeGloballyEnabled = ref<boolean | undefined>(undefined)
+const showOpenAIReferrals = ref(false)
+const showUserCost = ref(false)
 const upstreamBillingNow = ref(Date.now())
 const upstreamBillingRateETag = ref<string | null>(null)
 const upstreamBillingRateRefreshing = ref(false)
@@ -1576,6 +1581,16 @@ const loadUpstreamBillingProbeGlobalState = async () => {
     upstreamBillingProbeGloballyEnabled.value = settings.enabled
   } catch (error) {
     console.error('Failed to load upstream billing probe settings:', error)
+  }
+}
+
+const loadAccountDisplaySettings = async () => {
+  try {
+    const settings = await adminAPI.settings.getSettings()
+    showOpenAIReferrals.value = settings.openai_referral_ui_enabled ?? true
+    showUserCost.value = settings.account_user_cost_ui_enabled ?? true
+  } catch (error) {
+    console.error('Failed to load account display settings:', error)
   }
 }
 
@@ -2651,6 +2666,7 @@ onMounted(async () => {
 
   load()
   loadUpstreamBillingProbeGlobalState()
+  loadAccountDisplaySettings()
   const [, groupsResult] = await Promise.allSettled([
     loadProxies(),
     adminAPI.groups.getAll()
