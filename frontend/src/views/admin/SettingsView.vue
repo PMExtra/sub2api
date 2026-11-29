@@ -7126,6 +7126,30 @@
 	        <!-- Tab: Features (功能开关) -->
         <div v-show="activeTab === 'features'" class="space-y-6">
 
+        <div class="card flex items-center justify-between gap-4 p-6">
+          <div>
+            <label for="openai-referral-ui-enabled" class="text-sm font-medium text-gray-700 dark:text-gray-300">
+              {{ t('admin.settings.features.openaiReferral.title') }}
+            </label>
+            <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+              {{ t('admin.settings.features.openaiReferral.description') }}
+            </p>
+          </div>
+          <Toggle id="openai-referral-ui-enabled" v-model="form.openai_referral_ui_enabled" />
+        </div>
+
+        <div class="card flex items-center justify-between gap-4 p-6">
+          <div>
+            <label for="account-user-cost-ui-enabled" class="text-sm font-medium text-gray-700 dark:text-gray-300">
+              {{ t('admin.settings.features.accountUserCost.title') }}
+            </label>
+            <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+              {{ t('admin.settings.features.accountUserCost.description') }}
+            </p>
+          </div>
+          <Toggle id="account-user-cost-ui-enabled" v-model="form.account_user_cost_ui_enabled" />
+        </div>
+
         <div class="card">
           <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
             <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
@@ -10015,6 +10039,8 @@ const form = reactive<SettingsForm>({
   subscription_expiry_notify_enabled: true,
   account_quota_notify_enabled: false,
   account_quota_notify_emails: [] as NotifyEmailEntry[],
+  openai_referral_ui_enabled: true,
+  account_user_cost_ui_enabled: true,
   // Channel Monitor feature switch
   channel_monitor_enabled: true,
   channel_monitor_mode: 'v1' as 'v1' | 'v2',
@@ -11751,6 +11777,8 @@ async function saveSettings() {
       ).filter((e) => e.email.trim() !== ""),
       // Channel Monitor feature switch
       channel_monitor_enabled: form.channel_monitor_enabled,
+      openai_referral_ui_enabled: form.openai_referral_ui_enabled,
+      account_user_cost_ui_enabled: form.account_user_cost_ui_enabled,
       channel_monitor_mode: form.channel_monitor_mode === 'v1' ? 'v1' : 'v2',
       channel_monitor_default_interval_seconds:
         Number(form.channel_monitor_default_interval_seconds) || 60,

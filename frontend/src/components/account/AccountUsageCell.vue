@@ -47,6 +47,7 @@
           :utilization="usageInfo.five_hour.utilization"
           :resets-at="usageInfo.five_hour.resets_at"
           :window-stats="usageInfo.five_hour.window_stats"
+          :show-user-cost="showUserCost"
           :estimated-total-cost="estimateWindowTotalCost(usageInfo.five_hour)"
           color="indigo"
         />
@@ -58,6 +59,7 @@
           :utilization="usageInfo.seven_day.utilization"
           :resets-at="usageInfo.seven_day.resets_at"
           :window-stats="usageInfo.seven_day.window_stats"
+          :show-user-cost="showUserCost"
           :estimated-total-cost="estimateWindowTotalCost(usageInfo.seven_day)"
           color="emerald"
         />
@@ -144,6 +146,7 @@
           :utilization-unknown="usageInfo.five_hour.utilization_unknown"
           :resets-at="usageInfo.five_hour.resets_at"
           :window-stats="usageInfo.five_hour.window_stats"
+          :show-user-cost="showUserCost"
           :show-now-when-idle="true"
           color="indigo"
         />
@@ -154,6 +157,7 @@
           :utilization-unknown="usageInfo.seven_day.utilization_unknown"
           :resets-at="usageInfo.seven_day.resets_at"
           :window-stats="usageInfo.seven_day.window_stats"
+          :show-user-cost="showUserCost"
           :estimated-total-cost="openAISevenDayEstimatedTotalCost"
           :show-now-when-idle="true"
           color="emerald"
@@ -170,7 +174,11 @@
           refresh button is rendered via the pre-actions slot so the user sees a
           single row of related buttons instead of two stacked rows.
         -->
-        <OpenAIQuotaResetCell :account="account" @account-updated="handleQuotaResetAccountUpdated">
+        <OpenAIQuotaResetCell
+          :account="account"
+          :show-referrals="showReferrals"
+          @account-updated="handleQuotaResetAccountUpdated"
+        >
           <template #pre-actions>
             <button
               type="button"
@@ -214,6 +222,7 @@
         <!-- Always allow on-demand upstream quota query, even before local data exists. -->
         <OpenAIQuotaResetCell
           :account="account"
+          :show-referrals="showReferrals"
           class="mt-1"
           @account-updated="handleQuotaResetAccountUpdated"
         />
@@ -225,7 +234,7 @@
       <div v-if="todayStats" class="mb-1 text-[10px] text-gray-500 dark:text-gray-400">
         {{ formatKeyRequests }} req · {{ formatKeyTokens }} ·
         <span :title="t('usage.accountBilled')">A ${{ formatKeyCost }}</span>
-        <span v-if="todayStats.user_cost != null" :title="t('usage.userBilled')"> · U ${{ formatKeyUserCost }}</span>
+        <span v-if="showUserCost && todayStats.user_cost != null" :title="t('usage.userBilled')"> · U ${{ formatKeyUserCost }}</span>
       </div>
       <!-- 账户类型徽章 -->
       <div v-if="antigravityTierLabel" class="mb-1 flex items-center gap-1">
@@ -451,6 +460,7 @@
             :title="t('admin.accounts.usageWindow.grokFreeQuota24hHint', { limit: formatCompactNumber(grokFreeTokenBar.limit) })"
             :utilization="grokFreeTokenBar.utilization"
             :window-stats="grokFreeQuotaUsage"
+            :show-user-cost="showUserCost"
             :show-now-when-idle="true"
             color="emerald"
           />
@@ -465,6 +475,7 @@
             :utilization="grokWeeklyBillingBar.utilization"
             :resets-at="grokWeeklyBillingBar.resetsAt"
             :window-stats="grokWeeklyBillingBar.windowStats"
+            :show-user-cost="showUserCost"
             :show-now-when-idle="true"
             color="indigo"
           />
@@ -474,6 +485,7 @@
             :utilization="grokMonthlyBillingBar.utilization"
             :resets-at="grokMonthlyBillingBar.resetsAt"
             :window-stats="grokMonthlyBillingBar.windowStats"
+            :show-user-cost="showUserCost"
             :show-now-when-idle="true"
             color="indigo"
           />
@@ -616,7 +628,7 @@
               A ${{ formatKeyCost }}
             </span>
             <span
-              v-if="todayStats.user_cost != null"
+              v-if="showUserCost && todayStats.user_cost != null"
               class="rounded bg-gray-100 px-1.5 py-0.5 dark:bg-gray-800"
               :title="t('usage.userBilled')"
             >
@@ -674,6 +686,7 @@
             :utilization="bar.utilization"
             :resets-at="bar.resetsAt"
             :window-stats="bar.windowStats"
+            :show-user-cost="showUserCost"
             :color="bar.color"
           />
           <p class="mt-1 text-[9px] leading-tight text-gray-400 dark:text-gray-500 italic">
@@ -730,7 +743,7 @@
             A ${{ formatKeyCost }}
           </span>
           <span
-            v-if="todayStats.user_cost != null"
+            v-if="showUserCost && todayStats.user_cost != null"
             class="rounded bg-gray-100 px-1.5 py-0.5 dark:bg-gray-800"
             :title="t('usage.userBilled')"
           >
@@ -811,6 +824,8 @@ const USAGE_CACHE_TTL = 5 * 60 * 1000 // 5 minutes
 const props = withDefaults(
   defineProps<{
     account: Account
+    showReferrals?: boolean
+    showUserCost?: boolean
     todayStats?: WindowStats | null
     todayStatsLoading?: boolean
     manualRefreshToken?: number
@@ -820,6 +835,8 @@ const props = withDefaults(
     requestBatchedUsage?: ((account: Account, options?: { force?: boolean }) => void) | null
   }>(),
   {
+    showReferrals: true,
+    showUserCost: true,
     todayStats: null,
     todayStatsLoading: false,
     manualRefreshToken: 0,

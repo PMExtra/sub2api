@@ -16,7 +16,7 @@
           A ${{ formatAccountCost }}
         </span>
         <span
-          v-if="windowStats?.user_cost != null"
+          v-if="showUserCost && windowStats?.user_cost != null"
           class="rounded bg-gray-100 px-1.5 py-0.5 dark:bg-gray-800"
           :title="t('usage.userBilled')"
         >
@@ -76,6 +76,7 @@ const props = withDefaults(
     resetsAt?: string | null
     color: 'indigo' | 'emerald' | 'purple' | 'amber'
     windowStats?: WindowStats | null
+    showUserCost?: boolean
     estimatedTotalCost?: number | null
     showNowWhenIdle?: boolean
     remainingCapacity?: boolean
@@ -83,7 +84,7 @@ const props = withDefaults(
     labelWidth?: 'fixed' | 'auto'
     precisePercent?: boolean
   }>(),
-  { labelWidth: 'fixed' }
+  { labelWidth: 'fixed', showUserCost: true }
 )
 
 const { t } = useI18n()

@@ -14,6 +14,14 @@ export default {
         payment: 'Payment',
       },
       features: {
+        accountUserCost: {
+          title: 'Show user-billed amounts',
+          description: 'Show user-billed amounts on the Account Management page.',
+        },
+        openaiReferral: {
+          title: 'Show OpenAI account invitations',
+          description: 'Show the available invitation count and the “Invite User” link on the Account Management page.',
+        },
         channelMonitor: {
           title: 'Channel Monitor',
           description: 'Choose either V1 active probes or V2 passive usage monitoring. When disabled, both background jobs stop and the user entry is hidden.',

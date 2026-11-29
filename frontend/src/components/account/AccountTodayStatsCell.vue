@@ -40,7 +40,7 @@
         }}</span>
       </div>
       <!-- Cost (User/API Key) -->
-      <div v-if="props.stats.user_cost != null" class="flex items-center gap-1">
+      <div v-if="props.showUserCost && props.stats.user_cost != null" class="flex items-center gap-1">
         <span class="text-gray-500 dark:text-gray-400">{{ t('usage.userBilled') }}:</span>
         <span class="font-medium text-gray-700 dark:text-gray-300">{{
           formatCurrency(props.stats.user_cost)
@@ -80,11 +80,13 @@ import { formatNumber, formatCurrency } from '@/utils/format'
 const props = withDefaults(
   defineProps<{
     stats?: WindowStats | null
+    showUserCost?: boolean
     loading?: boolean
     error?: string | null
   }>(),
   {
     stats: null,
+    showUserCost: true,
     loading: false,
     error: null
   }
