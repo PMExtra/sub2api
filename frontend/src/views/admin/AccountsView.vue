@@ -309,11 +309,25 @@
               <span class="pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out" :class="[row.schedulable ? 'translate-x-4' : 'translate-x-0']" />
             </button>
           </template>
+          <template #header-today_stats>
+            <div class="flex items-center gap-1 whitespace-nowrap">
+              <span>{{ t(`admin.accounts.columns.${statsDay === 'today' ? 'todayStats' : 'yesterdayStats'}`) }}</span>
+              <button
+                type="button"
+                class="inline-flex shrink-0 items-center rounded p-1 hover:bg-gray-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500 dark:hover:bg-dark-600"
+                :aria-label="statsSwitchLabel"
+                :title="statsSwitchLabel"
+                @click.stop="toggleStatsDay"
+              >
+                <Icon name="swap" size="sm" aria-hidden="true" />
+              </button>
+            </div>
+          </template>
           <template #cell-today_stats="{ row }">
             <AccountTodayStatsCell
-              :stats="todayStatsByAccountId[String(row.id)] ?? null"
-              :loading="todayStatsLoading"
-              :error="todayStatsError"
+              :stats="statsByDay[statsDay].byAccountId[String(row.id)] ?? null"
+              :loading="statsByDay[statsDay].loading"
+              :error="statsByDay[statsDay].error"
             />
           </template>
           <template #cell-groups="{ row }">
@@ -328,8 +342,8 @@
           <template #cell-usage="{ row }">
             <AccountUsageCell
               :account="row"
-              :today-stats="todayStatsByAccountId[String(row.id)] ?? null"
-              :today-stats-loading="todayStatsLoading"
+              :today-stats="statsByDay.today.byAccountId[String(row.id)] ?? null"
+              :today-stats-loading="statsByDay.today.loading"
               :manual-refresh-token="usageManualRefreshToken"
               :batched-usage="usageBatchByAccountId[String(row.id)] ?? null"
               :batched-usage-error="usageBatchErrorByAccountId[String(row.id)] ?? null"
@@ -773,10 +787,18 @@ const autoRefreshFetching = ref(false)
 const AUTO_REFRESH_SILENT_WINDOW_MS = 15000
 const autoRefreshSilentUntil = ref(0)
 const hasPendingListSync = ref(false)
-const todayStatsByAccountId = ref<Record<string, WindowStats>>({})
-const todayStatsLoading = ref(false)
-const todayStatsError = ref<string | null>(null)
-const todayStatsReqSeq = ref(0)
+type StatsDay = 'today' | 'yesterday'
+const statsDay = ref<StatsDay>('today')
+const createStatsState = () => ({
+  byAccountId: {} as Record<string, WindowStats>,
+  loading: false,
+  error: null as string | null,
+  requestSeq: 0
+})
+const statsByDay = reactive({ today: createStatsState(), yesterday: createStatsState() })
+const statsSwitchLabel = computed(() =>
+  t(statsDay.value === 'today' ? 'admin.accounts.columns.switchToYesterdayStats' : 'admin.accounts.columns.switchToTodayStats')
+)
 const pendingTodayStatsRefresh = ref(false)
 const usageManualRefreshToken = ref(0)
 
@@ -939,48 +961,61 @@ const queueBatchedUsage = (account: Account, options?: { force?: boolean }) => {
   }, 0)
 }
 
-const refreshTodayStatsBatch = async () => {
-  // Why this checks both columns:
-  // - today_stats column shows dedicated today's metrics.
-  // - usage column also embeds today's stats for Key/Bedrock rows.
-  // So we only skip fetching when BOTH columns are hidden.
-  if (hiddenColumns.has('today_stats') && hiddenColumns.has('usage')) {
-    todayStatsLoading.value = false
-    todayStatsError.value = null
-    return
-  }
-
+const refreshStatsForDay = async (day: StatsDay) => {
+  const state = statsByDay[day]
   const accountIDs = accounts.value.map(account => account.id)
-  const reqSeq = ++todayStatsReqSeq.value
+  const reqSeq = ++state.requestSeq
+  state.error = null
   if (accountIDs.length === 0) {
-    todayStatsByAccountId.value = {}
-    todayStatsError.value = null
-    todayStatsLoading.value = false
+    state.byAccountId = {}
+    state.loading = false
     return
   }
 
-  todayStatsLoading.value = true
-  todayStatsError.value = null
+  state.loading = true
 
   try {
-    const result = await adminAPI.accounts.getBatchTodayStats(accountIDs)
-    if (reqSeq !== todayStatsReqSeq.value) return
+    const result = day === 'today'
+      ? await adminAPI.accounts.getBatchTodayStats(accountIDs)
+      : await adminAPI.accounts.getBatchTodayStats(accountIDs, day)
+    if (reqSeq !== state.requestSeq) return
     const serverStats = result.stats ?? {}
     const nextStats: Record<string, WindowStats> = {}
     for (const accountID of accountIDs) {
       const key = String(accountID)
       nextStats[key] = serverStats[key] ?? buildDefaultTodayStats()
     }
-    todayStatsByAccountId.value = nextStats
+    state.byAccountId = nextStats
   } catch (error) {
-    if (reqSeq !== todayStatsReqSeq.value) return
-    todayStatsError.value = 'Failed'
-    console.error('Failed to load account today stats:', error)
+    if (reqSeq !== state.requestSeq) return
+    state.error = 'Failed'
+    console.error(`Failed to load account ${day} stats:`, error)
   } finally {
-    if (reqSeq === todayStatsReqSeq.value) {
-      todayStatsLoading.value = false
+    if (reqSeq === state.requestSeq) {
+      state.loading = false
     }
   }
+}
+
+const refreshTodayStatsBatch = async () => {
+  const statsVisible = !hiddenColumns.has('today_stats')
+  const requests = []
+  if (!hiddenColumns.has('usage') || (statsVisible && statsDay.value === 'today')) {
+    requests.push(refreshStatsForDay('today'))
+  }
+  if (statsVisible && statsDay.value === 'yesterday') {
+    requests.push(refreshStatsForDay('yesterday'))
+  }
+  await Promise.all(requests)
+}
+
+const toggleStatsDay = () => {
+  const day = statsDay.value === 'today' ? 'yesterday' : 'today'
+  statsDay.value = day
+  if (day === 'yesterday' || hiddenColumns.has('usage')) {
+    statsByDay[day].byAccountId = {}
+  }
+  void refreshStatsForDay(day)
 }
 
 const autoRefreshIntervalLabel = (sec: number) => {
