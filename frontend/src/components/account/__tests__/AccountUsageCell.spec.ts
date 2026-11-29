@@ -879,6 +879,23 @@ describe('AccountUsageCell', () => {
       OpenAIQuotaResetCell: { template: '<div><slot name="pre-actions" /></div>' }
     }
 
+    it.each([true, false])('toggles OpenAI invitations with cached usage present: %s', async (hasUsage) => {
+      getUsage.mockResolvedValue(hasUsage ? snapshot() : {})
+      const wrapper = mount(AccountUsageCell, {
+        props: { account: makeAccount({ id: hasUsage ? 8110 : 8111, platform: 'openai', type: 'oauth' }) },
+        global: { stubs: { UsageProgressBar: true } }
+      })
+      await flushPromises()
+      expect(wrapper.find('[data-testid="referral-count"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="referral-open"]').exists()).toBe(true)
+
+      await wrapper.setProps({ showReferrals: false })
+      expect(wrapper.find('[data-testid="referral-count"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="referral-open"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="codex-credits"]').exists()).toBe(true)
+      wrapper.unmount()
+    })
+
     it('marks a degraded HTTP 200 response as failed without hiding the last observation', async () => {
       getUsage.mockResolvedValue({
         ...snapshot(),

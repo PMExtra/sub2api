@@ -62,7 +62,7 @@
             <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
               {{ t('admin.accounts.stats.accumulatedCost') }}
               <span class="text-gray-400 dark:text-gray-500">
-                ({{ t('usage.userBilled') }}: ${{ formatCost(stats.summary.total_user_cost) }} ·
+                (<template v-if="showUserCost">{{ t('usage.userBilled') }}: ${{ formatCost(stats.summary.total_user_cost) }} · </template>
                 {{ t('admin.accounts.stats.standardCost') }}: ${{
                   formatCost(stats.summary.total_standard_cost)
                 }})
@@ -115,7 +115,7 @@
                   days: stats.summary.actual_days_used
                 })
               }}
-              <span class="text-gray-400 dark:text-gray-500">
+              <span v-if="showUserCost" class="text-gray-400 dark:text-gray-500">
                 ({{ t('usage.userBilled') }}: ${{ formatCost(stats.summary.avg_daily_user_cost) }})
               </span>
             </p>
@@ -173,7 +173,7 @@
                   >${{ formatCost(stats.summary.today?.cost || 0) }}</span
                 >
               </div>
-              <div class="flex items-center justify-between">
+              <div v-if="showUserCost" class="flex items-center justify-between">
                 <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('usage.userBilled') }}</span>
                 <span class="text-sm font-semibold text-gray-900 dark:text-white"
                   >${{ formatCost(stats.summary.today?.user_cost || 0) }}</span
@@ -241,7 +241,7 @@
                   >${{ formatCost(stats.summary.highest_cost_day?.cost || 0) }}</span
                 >
               </div>
-              <div class="flex items-center justify-between">
+              <div v-if="showUserCost" class="flex items-center justify-between">
                 <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('usage.userBilled') }}</span>
                 <span class="text-sm font-semibold text-gray-900 dark:text-white"
                   >${{ formatCost(stats.summary.highest_cost_day?.user_cost || 0) }}</span
@@ -295,7 +295,7 @@
                   >${{ formatCost(stats.summary.highest_request_day?.cost || 0) }}</span
                 >
               </div>
-              <div class="flex items-center justify-between">
+              <div v-if="showUserCost" class="flex items-center justify-between">
                 <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('usage.userBilled') }}</span>
                 <span class="text-sm font-semibold text-gray-900 dark:text-white"
                   >${{ formatCost(stats.summary.highest_request_day?.user_cost || 0) }}</span
@@ -439,17 +439,19 @@
         </div>
 
         <!-- Model Distribution -->
-        <ModelDistributionChart :model-stats="stats.models" :loading="false" />
+        <ModelDistributionChart :model-stats="stats.models" :loading="false" :show-user-cost="showUserCost" />
 
         <EndpointDistributionChart
           :endpoint-stats="stats.endpoints || []"
           :loading="false"
+          :show-user-cost="showUserCost"
           :title="t('usage.inboundEndpoint')"
         />
 
         <EndpointDistributionChart
           :endpoint-stats="stats.upstream_endpoints || []"
           :loading="false"
+          :show-user-cost="showUserCost"
           :title="t('usage.upstreamEndpoint')"
         />
       </template>
@@ -513,10 +515,13 @@ ChartJS.register(
 
 const { t } = useI18n()
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   show: boolean
   account: Account | null
-}>()
+  showUserCost?: boolean
+}>(), {
+  showUserCost: true
+})
 
 const emit = defineEmits<{
   (e: 'close'): void
@@ -568,16 +573,18 @@ const trendChartData = computed(() => {
         tension: 0.3,
         yAxisID: 'y'
       },
-      {
-        label: t('usage.userBilled') + ' (USD)',
-        data: stats.value.history.map((h) => h.user_cost),
-        borderColor: '#10b981',
-        backgroundColor: 'rgba(16, 185, 129, 0.08)',
-        fill: false,
-        tension: 0.3,
-        borderDash: [5, 5],
-        yAxisID: 'y'
-      },
+      ...(props.showUserCost
+        ? [{
+            label: t('usage.userBilled') + ' (USD)',
+            data: stats.value.history.map((h) => h.user_cost),
+            borderColor: '#10b981',
+            backgroundColor: 'rgba(16, 185, 129, 0.08)',
+            fill: false,
+            tension: 0.3,
+            borderDash: [5, 5],
+            yAxisID: 'y'
+          }]
+        : []),
       {
         label: t('admin.accounts.stats.requests'),
         data: stats.value.history.map((h) => h.requests),
