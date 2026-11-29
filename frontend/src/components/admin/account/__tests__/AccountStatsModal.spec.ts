@@ -87,6 +87,19 @@ describe('AccountStatsModal upstream errors', () => {
     getStats.mockReset()
   })
 
+  it('hides user billing amounts and the user billing trend when disabled', async () => {
+    getStats.mockResolvedValue(makeStats(false))
+    const wrapper = await mountModal()
+    expect(wrapper.text()).toContain('usage.userBilled')
+    expect(wrapper.get('.chart-data').text()).toContain('usage.userBilled')
+
+    await wrapper.setProps({ showUserCost: false })
+    expect(wrapper.text()).not.toContain('usage.userBilled')
+    expect(wrapper.get('.chart-data').text()).toContain('usage.accountBilled')
+    expect(wrapper.text()).toContain('admin.accounts.stats.standardCost')
+    wrapper.unmount()
+  })
+
   it('adds an upstream error trend line and summary rows when reported', async () => {
     getStats.mockResolvedValue(makeStats(true))
     const wrapper = await mountModal()

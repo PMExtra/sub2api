@@ -14,6 +14,14 @@ export default {
         payment: '支付设置',
       },
       features: {
+        accountUserCost: {
+          title: '显示用户扣费金额',
+          description: '在账号管理页面中显示「用户扣费」金额',
+        },
+        openaiReferral: {
+          title: '显示 OpenAI 账号邀请功能',
+          description: '在账号管理页面中显示「可邀请」数量和「邀请用户」链接',
+        },
         channelMonitor: {
           title: '渠道监控',
           description: '启用后在 V1 主动探测与 V2 被动用量监控中二选一。关闭后两种模式的后台任务均停止，用户端入口隐藏。',

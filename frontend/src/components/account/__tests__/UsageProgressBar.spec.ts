@@ -13,6 +13,24 @@ vi.mock('vue-i18n', async () => {
 })
 
 describe('UsageProgressBar', () => {
+  it('hides the user-billed amount while keeping the account amount and utilization', async () => {
+    const wrapper = mount(UsageProgressBar, {
+      props: {
+        label: '5h',
+        utilization: 15,
+        color: 'indigo',
+        windowStats: { requests: 2, tokens: 100, cost: 1, standard_cost: 2, user_cost: 3 }
+      }
+    })
+    expect(wrapper.get('[title="usage.userBilled"]').text()).toContain('$3.00')
+
+    await wrapper.setProps({ showUserCost: false })
+    expect(wrapper.find('[title="usage.userBilled"]').exists()).toBe(false)
+    expect(wrapper.get('[title="usage.accountBilled"]').text()).toContain('$1.00')
+    expect(wrapper.text()).toContain('15%')
+    wrapper.unmount()
+  })
+
   it.each([
     [0.021136, '0.02%'],
     [1.983255, '1.98%'],
