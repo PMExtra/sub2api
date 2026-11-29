@@ -334,6 +334,9 @@ type UpdateSettingsRequest struct {
 	// Use Alipay face-to-face precreate and an app deep link on mobile clients.
 	PaymentAlipayMobilePrecreateDeepLink *bool `json:"payment_alipay_mobile_precreate_deep_link"`
 
+	OpenAIReferralUIEnabled  bool `json:"openai_referral_ui_enabled"`
+	AccountUserCostUIEnabled bool `json:"account_user_cost_ui_enabled"`
+
 	// Channel Monitor feature switch
 	ChannelMonitorEnabled                *bool   `json:"channel_monitor_enabled"`
 	ChannelMonitorMode                   *string `json:"channel_monitor_mode"`
@@ -1918,6 +1921,18 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 			}
 			return previousSettings.AccountQuotaNotifyEmails
 		}(),
+		OpenAIReferralUIEnabled: func() bool {
+			if _, sent := sentFields[service.SettingKeyOpenAIReferralUIEnabled]; sent {
+				return req.OpenAIReferralUIEnabled
+			}
+			return previousSettings.OpenAIReferralUIEnabled
+		}(),
+		AccountUserCostUIEnabled: func() bool {
+			if _, sent := sentFields[service.SettingKeyAccountUserCostUIEnabled]; sent {
+				return req.AccountUserCostUIEnabled
+			}
+			return previousSettings.AccountUserCostUIEnabled
+		}(),
 		ChannelMonitorEnabled: func() bool {
 			if req.ChannelMonitorEnabled != nil {
 				return *req.ChannelMonitorEnabled
@@ -2431,6 +2446,8 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		PaymentAlipayMobilePrecreateDeepLink:                   updatedPaymentCfg.AlipayMobilePrecreateDeepLink,
 
 		ChannelMonitorEnabled:                updatedSettings.ChannelMonitorEnabled,
+		OpenAIReferralUIEnabled:              updatedSettings.OpenAIReferralUIEnabled,
+		AccountUserCostUIEnabled:             updatedSettings.AccountUserCostUIEnabled,
 		ChannelMonitorMode:                   updatedSettings.ChannelMonitorMode,
 		ChannelMonitorDefaultIntervalSeconds: updatedSettings.ChannelMonitorDefaultIntervalSeconds,
 		ChannelMonitorHideThroughput:         updatedSettings.ChannelMonitorHideThroughput,
