@@ -46,6 +46,7 @@
           label="5h"
           :utilization="usageInfo.five_hour.utilization"
           :resets-at="usageInfo.five_hour.resets_at"
+          :pace-window="PACE_WINDOW_5H"
           :window-stats="usageInfo.five_hour.window_stats"
           :estimated-total-cost="estimateWindowTotalCost(usageInfo.five_hour)"
           color="indigo"
@@ -57,6 +58,7 @@
           label="7d"
           :utilization="usageInfo.seven_day.utilization"
           :resets-at="usageInfo.seven_day.resets_at"
+          :pace-window="PACE_WINDOW_7D"
           :window-stats="usageInfo.seven_day.window_stats"
           :estimated-total-cost="estimateWindowTotalCost(usageInfo.seven_day)"
           color="emerald"
@@ -68,6 +70,7 @@
           label="7d S"
           :utilization="usageInfo.seven_day_sonnet.utilization"
           :resets-at="usageInfo.seven_day_sonnet.resets_at"
+          :pace-window="PACE_WINDOW_7D"
           color="purple"
         />
 
@@ -77,6 +80,7 @@
           label="7d F"
           :utilization="usageInfo.seven_day_fable.utilization"
           :resets-at="usageInfo.seven_day_fable.resets_at"
+          :pace-window="PACE_WINDOW_7D"
           color="amber"
         />
 
@@ -143,6 +147,7 @@
           :utilization="usageInfo.five_hour.utilization"
           :utilization-unknown="usageInfo.five_hour.utilization_unknown"
           :resets-at="usageInfo.five_hour.resets_at"
+          :pace-window="PACE_WINDOW_5H"
           :window-stats="usageInfo.five_hour.window_stats"
           :show-now-when-idle="true"
           color="indigo"
@@ -153,6 +158,7 @@
           :utilization="usageInfo.seven_day.utilization"
           :utilization-unknown="usageInfo.seven_day.utilization_unknown"
           :resets-at="usageInfo.seven_day.resets_at"
+          :pace-window="PACE_WINDOW_7D"
           :window-stats="usageInfo.seven_day.window_stats"
           :estimated-total-cost="openAISevenDayEstimatedTotalCost"
           :show-now-when-idle="true"
@@ -329,6 +335,7 @@
           :title="bar.title"
           :utilization="bar.utilization"
           :resets-at="bar.resetsAt"
+          :pace-window="bar.paceWindow"
           :color="bar.color"
         />
 
@@ -464,6 +471,7 @@
             label="7d"
             :utilization="grokWeeklyBillingBar.utilization"
             :resets-at="grokWeeklyBillingBar.resetsAt"
+            :pace-window="grokWeeklyBillingBar.paceWindow"
             :window-stats="grokWeeklyBillingBar.windowStats"
             :show-now-when-idle="true"
             color="indigo"
@@ -473,6 +481,7 @@
             label="30d"
             :utilization="grokMonthlyBillingBar.utilization"
             :resets-at="grokMonthlyBillingBar.resetsAt"
+            :pace-window="grokMonthlyBillingBar.paceWindow"
             :window-stats="grokMonthlyBillingBar.windowStats"
             :show-now-when-idle="true"
             color="indigo"
@@ -800,6 +809,7 @@ import {
   isMultiProtocolApiKeyPlatform
 } from './credentialsBuilder'
 import OpenCodeGoUsageCell from './OpenCodeGoUsageCell.vue'
+import { PACE_WINDOW_5H, PACE_WINDOW_7D, type PaceWindow } from '@/utils/consumptionPace'
 
 // Module-level cache shared across all AccountUsageCell instances
 const _usageCache = new Map<number, { data: AccountUsageInfo; ts: number; refreshKey: string }>()
@@ -984,6 +994,7 @@ const antigravityQuotaGroupBars = computed(() => {
     title: string
     utilization: number
     resetsAt: string | null
+    paceWindow: PaceWindow
     color: 'indigo' | 'emerald' | 'purple' | 'amber'
   }> = []
   for (const group of groups) {
@@ -1001,6 +1012,7 @@ const antigravityQuotaGroupBars = computed(() => {
         title: group.name,
         utilization: Math.round(window.utilization ?? 0),
         resetsAt: window.resets_at ?? null,
+        paceWindow: weekly ? PACE_WINDOW_7D : PACE_WINDOW_5H,
         color
       })
     }
@@ -1337,6 +1349,7 @@ interface GrokQuotaBarInfo {
   utilization: number
   resetsAt: string | null
   windowStats?: WindowStats | null
+  paceWindow?: PaceWindow | null
 }
 
 const grokBilling = computed(() => usageInfo.value?.grok_billing || null)
@@ -1354,7 +1367,8 @@ const grokWeeklyBillingBar = computed((): GrokQuotaBarInfo | null => {
   return {
     utilization: Math.min(100, Math.max(0, billing.usage_percent)),
     resetsAt: billing.period_end || null,
-    windowStats: grokLocalUsage7d.value
+    windowStats: grokLocalUsage7d.value,
+    paceWindow: billing.period_start ? { startsAt: billing.period_start } : null
   }
 })
 // Monthly used/limit % from billing probe (used_percent or derived from cents).
@@ -1376,10 +1390,13 @@ const grokMonthlyBillingBar = computed((): GrokQuotaBarInfo | null => {
   if (billing.period_type?.toLowerCase() === 'weekly' && billing.monthly_limit_cents == null) {
     return null
   }
+  // Pair the start with whichever period supplied the end.
+  const periodStart = billing.billing_period_end ? billing.billing_period_start : billing.period_start
   return {
     utilization: Math.min(100, Math.max(0, utilization)),
     resetsAt: billing.billing_period_end || billing.period_end || null,
-    windowStats: grokLocalUsageMonthly.value
+    windowStats: grokLocalUsageMonthly.value,
+    paceWindow: periodStart ? { startsAt: periodStart } : null
   }
 })
 const formatGrokMoney = (value?: number | null) => {
