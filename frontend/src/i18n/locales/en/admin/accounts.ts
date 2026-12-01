@@ -21,6 +21,8 @@ export default {
       dataActions: 'Data',
       toolActions: 'Tools',
       viewColumns: 'Columns',
+      displayOptions: 'Display',
+      showConsumptionPace: 'Show consumption pace in usage windows',
       selectedCount: '{count} selected',
       dataExportConfirmMessage: 'The exported data contains sensitive account and proxy information. Store it securely.',
       dataExportConfirm: 'Confirm Export',
@@ -1745,6 +1747,7 @@ export default {
         noData: 'No usage data available for this account'
       },
       usageWindow: {
+        consumptionPaceTooltip: 'Consumption pace = quota used ÷ window elapsed ({used}% used, {progress}% elapsed). Above 1.0 the quota runs out before reset at the current rate.',
         statsTitle: '5-Hour Window Usage Statistics',
         statsTitleDaily: 'Daily Usage Statistics',
         geminiProDaily: 'Pro',
