@@ -249,9 +249,8 @@ func TestForwardAlphaSearchAPIKeyMapsModelAndPassesThroughError(t *testing.T) {
 	body := []byte(`{"id":"search-session","model":"gpt-5.6-sol","commands":{"search_query":[{"q":"news"}]}}`)
 	recorder := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(recorder)
-	c.Request = httptest.NewRequest(http.MethodPost, "/v1/alpha/search", bytes.NewReader(body))
+	c.Request = httptest.NewRequest(http.MethodPost, "/alpha/search", bytes.NewReader(body))
 	c.Request.Header.Set("Content-Type", "application/json")
-	c.Request.Header.Set("User-Agent", "search-client/1.0")
 
 	upstreamBody := `{"error":{"type":"invalid_request_error","message":"bad search"}}`
 	upstream := &httpUpstreamRecorder{resp: &http.Response{
@@ -264,7 +263,6 @@ func TestForwardAlphaSearchAPIKeyMapsModelAndPassesThroughError(t *testing.T) {
 		ID:       7,
 		Platform: PlatformOpenAI,
 		Type:     AccountTypeAPIKey,
-		Extra:    map[string]any{"openai_passthrough": true},
 		Credentials: map[string]any{
 			"api_key":  "sk-test",
 			"base_url": "https://compat.example/v4",
@@ -283,9 +281,104 @@ func TestForwardAlphaSearchAPIKeyMapsModelAndPassesThroughError(t *testing.T) {
 	require.JSONEq(t, upstreamBody, recorder.Body.String())
 	require.Equal(t, "https://compat.example/v4/alpha/search", upstream.lastReq.URL.String())
 	require.Equal(t, "Bearer sk-test", upstream.lastReq.Header.Get("Authorization"))
-	require.Equal(t, "search-client/1.0", upstream.lastReq.Header.Get("User-Agent"))
 	require.Equal(t, "upstream-5.6", gjson.GetBytes(upstream.lastBody, "model").String())
 	require.True(t, gjson.GetBytes(upstream.lastBody, "commands.search_query").IsArray())
+}
+
+func TestBuildOpenAIAlphaSearchRequestAPIKeyUserAgent(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	tests := []struct {
+		name          string
+		inboundUA     string
+		accountUA     string
+		forceCodexCLI bool
+		want          string
+	}{
+		{name: "forwards inbound user agent", inboundUA: "search-client/1.0", want: "search-client/1.0"},
+		{name: "account user agent overrides inbound", inboundUA: "search-client/1.0", accountUA: "account-ua/2.0", want: "account-ua/2.0"},
+		{name: "force codex cli overrides inbound", inboundUA: "search-client/1.0", forceCodexCLI: true, want: CodexCanonicalUserAgent()},
+		{name: "force codex cli overrides account", inboundUA: "search-client/1.0", accountUA: "account-ua/2.0", forceCodexCLI: true, want: CodexCanonicalUserAgent()},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/alpha/search", nil)
+			c.Request.Header.Set("User-Agent", tt.inboundUA)
+
+			cfg := &config.Config{}
+			cfg.Gateway.ForceCodexCLI = tt.forceCodexCLI
+			service := &OpenAIGatewayService{cfg: cfg}
+			credentials := map[string]any{
+				"api_key":  "sk-test",
+				"base_url": "https://compat.example/v4",
+			}
+			if tt.accountUA != "" {
+				credentials["user_agent"] = tt.accountUA
+			}
+			account := &Account{ID: 7, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Credentials: credentials}
+
+			req, err := service.buildOpenAIAlphaSearchRequest(context.Background(), c, account, []byte(`{}`), "sk-test")
+
+			require.NoError(t, err)
+			require.Equal(t, tt.want, req.Header.Get("User-Agent"))
+		})
+	}
+}
+
+func TestBuildOpenAIAlphaSearchRequestAPIKeyForwardsInboundHeaders(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	account := &Account{
+		ID:       7,
+		Platform: PlatformOpenAI,
+		Type:     AccountTypeAPIKey,
+		Credentials: map[string]any{
+			"api_key":  "sk-test",
+			"base_url": "https://compat.example/v4",
+		},
+	}
+	service := &OpenAIGatewayService{cfg: &config.Config{}}
+
+	t.Run("forwards allowlisted inbound headers as-is", func(t *testing.T) {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, "/alpha/search", nil)
+		c.Request.Header.Set("X-Codex-Turn-Metadata", `{"turn_id":"t-1"}`)
+		c.Request.Header.Set("Originator", "codex_cli_rs")
+		c.Request.Header.Set("Accept-Language", "zh-CN")
+		// Responses 专用头对 API Key 不剥离，交由最终连接 ChatGPT 的一层处理。
+		c.Request.Header.Set("Session_ID", "client-session")
+		c.Request.Header.Set("OpenAI-Beta", "responses=experimental")
+		// 白名单之外的头不转发（与 /responses 透传一致）。
+		c.Request.Header.Set("Version", "0.99.0")
+		c.Request.Header.Set("X-Custom-Noise", "noise")
+		c.Request.Header.Set("Authorization", "Bearer client-key")
+		// alpha/search 是 unary JSON 协议，Accept 固定。
+		c.Request.Header.Set("Accept", "text/event-stream")
+
+		req, err := service.buildOpenAIAlphaSearchRequest(context.Background(), c, account, []byte(`{}`), "sk-test")
+
+		require.NoError(t, err)
+		require.Equal(t, `{"turn_id":"t-1"}`, req.Header.Get("X-Codex-Turn-Metadata"))
+		require.Equal(t, "codex_cli_rs", req.Header.Get("Originator"))
+		require.Equal(t, "zh-CN", req.Header.Get("Accept-Language"))
+		require.Equal(t, "client-session", req.Header.Get("Session_ID"))
+		require.Equal(t, "responses=experimental", req.Header.Get("OpenAI-Beta"))
+		require.Empty(t, req.Header.Get("Version"))
+		require.Empty(t, req.Header.Get("X-Custom-Noise"))
+		require.Equal(t, []string{"Bearer sk-test"}, req.Header.Values("Authorization"))
+		require.Equal(t, []string{"application/json"}, req.Header.Values("Accept"))
+		require.Equal(t, []string{"application/json"}, req.Header.Values("Content-Type"))
+	})
+
+	t.Run("does not inject defaults when absent", func(t *testing.T) {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, "/alpha/search", nil)
+
+		req, err := service.buildOpenAIAlphaSearchRequest(context.Background(), c, account, []byte(`{}`), "sk-test")
+
+		require.NoError(t, err)
+		require.Empty(t, req.Header.Get("X-Codex-Turn-Metadata"))
+		require.Empty(t, req.Header.Get("Originator"))
+	})
 }
 
 func TestForwardAlphaSearchReturnsFailoverBeforeWriting(t *testing.T) {
