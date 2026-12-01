@@ -862,6 +862,25 @@ describe('AccountUsageCell', () => {
       wrapper.unmount()
     })
 
+    it.each([
+      ['hides', { utilization: 40, resets_at: null, remaining_seconds: 0 }, false],
+      ['keeps', { utilization: 0, utilization_unknown: true, resets_at: null, remaining_seconds: 0 }, true]
+    ])('%s an unavailable 5h window based on whether 7d is observed', async (_label, sevenDay, shows5h) => {
+      getUsage.mockResolvedValue({
+        ...snapshot(),
+        five_hour: { utilization: 0, utilization_unknown: true, resets_at: null, remaining_seconds: 0 },
+        seven_day: sevenDay
+      })
+      const wrapper = mount(AccountUsageCell, {
+        props: { account: makeAccount({ id: shows5h ? 8106 : 8105, platform: 'openai', type: 'oauth' }) },
+        global: { stubs }
+      })
+      await flushPromises()
+      expect(wrapper.text().includes('5h|')).toBe(shows5h)
+      expect(wrapper.text()).toContain('7d|')
+      wrapper.unmount()
+    })
+
     it('shows local usage with an unknown percentage when no quota has been fetched', async () => {
       getUsage.mockResolvedValue({
         ...snapshot(), updated_at: null,
