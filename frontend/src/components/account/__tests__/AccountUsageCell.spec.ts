@@ -787,6 +787,23 @@ describe('AccountUsageCell', () => {
       OpenAIQuotaResetCell: { template: '<div><slot name="pre-actions" /></div>' }
     }
 
+    it.each([true, false])('toggles OpenAI invitations with cached usage present: %s', async (hasUsage) => {
+      getUsage.mockResolvedValue(hasUsage ? snapshot() : {})
+      const wrapper = mount(AccountUsageCell, {
+        props: { account: makeAccount({ id: hasUsage ? 8110 : 8111, platform: 'openai', type: 'oauth' }) },
+        global: { stubs: { UsageProgressBar: true } }
+      })
+      await flushPromises()
+      expect(wrapper.find('[data-testid="referral-count"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="referral-open"]').exists()).toBe(true)
+
+      await wrapper.setProps({ showReferrals: false })
+      expect(wrapper.find('[data-testid="referral-count"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="referral-open"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="codex-credits"]').exists()).toBe(true)
+      wrapper.unmount()
+    })
+
     it('marks a degraded HTTP 200 response as failed without hiding the last observation', async () => {
       getUsage.mockResolvedValue({
         ...snapshot(),
@@ -842,6 +859,25 @@ describe('AccountUsageCell', () => {
       await flushPromises()
       expect(wrapper.get('[role="alert"]').text()).toContain('quotaRefreshFailedCached')
       expect(wrapper.get('time').attributes('datetime')).toBe(observedAt)
+      wrapper.unmount()
+    })
+
+    it.each([
+      ['hides', { utilization: 40, resets_at: null, remaining_seconds: 0 }, false],
+      ['keeps', { utilization: 0, utilization_unknown: true, resets_at: null, remaining_seconds: 0 }, true]
+    ])('%s an unavailable 5h window based on whether 7d is observed', async (_label, sevenDay, shows5h) => {
+      getUsage.mockResolvedValue({
+        ...snapshot(),
+        five_hour: { utilization: 0, utilization_unknown: true, resets_at: null, remaining_seconds: 0 },
+        seven_day: sevenDay
+      })
+      const wrapper = mount(AccountUsageCell, {
+        props: { account: makeAccount({ id: shows5h ? 8106 : 8105, platform: 'openai', type: 'oauth' }) },
+        global: { stubs }
+      })
+      await flushPromises()
+      expect(wrapper.text().includes('5h|')).toBe(shows5h)
+      expect(wrapper.text()).toContain('7d|')
       wrapper.unmount()
     })
 
