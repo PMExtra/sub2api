@@ -40,6 +40,9 @@ func isOpenAIDeterministicClientError(statusCode int) bool {
 // prompt that does not fit the model's context window, so clients can tell it
 // apart from other rejected requests (for example to compact and resend).
 func writeOpenAIContextLengthExceededError(c *gin.Context, statusCode int, message string) {
+	if writeOpenAIResponsesCommittedSSEError(c, statusCode, "invalid_request_error", "context_length_exceeded", message) {
+		return
+	}
 	c.JSON(statusCode, gin.H{
 		"error": gin.H{
 			"type":    "invalid_request_error",
@@ -67,6 +70,63 @@ func writeOpenAIUpstreamClientError(c *gin.Context, statusCode int, body []byte,
 	errorPayload["message"] = message
 
 	c.JSON(statusCode, gin.H{"error": errorPayload})
+}
+
+// writeOpenAIResponsesCommittedSSEError writes a Responses error as a
+// response.failed terminal event when the response is already committed as SSE
+// (the upstream-wait keepalive, a queue ping or the compact heartbeat flushed
+// 200 text/event-stream), and reports whether it did. A JSON body appended to
+// that stream would not be an SSE event, so Codex would only see the stream
+// close before response.completed and lose the upstream message.
+//
+// The event is terminal, so the response is marked committed and the handler
+// does not append its generic fallback response.failed after it.
+func writeOpenAIResponsesCommittedSSEError(c *gin.Context, statusCode int, errType, code, message string) bool {
+	if c == nil || c.Writer == nil {
+		return false
+	}
+	// Stop the compact heartbeat before reading the writer state.
+	compactCommitted := openAICompactClientWantsStream(c) && StopOpenAICompactSSEKeepaliveCommitted(c)
+	if !compactCommitted && !gatewaySSEStarted(c) {
+		return false
+	}
+	MarkResponseCommitted(c)
+	if strings.TrimSpace(code) == "" {
+		code = errType
+	}
+	writeOpenAICompactSSEFailureEvent(c, statusCode, errType, openAIResponsesFailedClientCode(code), message)
+	return true
+}
+
+// writeOpenAIResponsesError writes an OpenAI Responses error body, or a
+// response.failed event once the response is committed as SSE.
+func writeOpenAIResponsesError(c *gin.Context, statusCode int, errType, message string) {
+	if writeOpenAIResponsesCommittedSSEError(c, statusCode, errType, "", message) {
+		return
+	}
+	c.JSON(statusCode, gin.H{
+		"error": gin.H{
+			"type":    errType,
+			"message": message,
+		},
+	})
+}
+
+// writeOpenAIResponsesUpstreamClientError is writeOpenAIUpstreamClientError for
+// the native Responses path, where the response may already be committed as SSE.
+func writeOpenAIResponsesUpstreamClientError(c *gin.Context, statusCode int, body []byte, upstreamMsg string) {
+	errType := strings.TrimSpace(gjson.GetBytes(body, "error.type").String())
+	if errType == "" {
+		errType = openAIUpstreamClientErrorFallbackType
+	}
+	message := strings.TrimSpace(upstreamMsg)
+	if message == "" {
+		message = openAIUpstreamClientErrorFallbackMessage
+	}
+	if writeOpenAIResponsesCommittedSSEError(c, statusCode, errType, strings.TrimSpace(extractUpstreamErrorCode(body)), message) {
+		return
+	}
+	writeOpenAIUpstreamClientError(c, statusCode, body, upstreamMsg)
 }
 
 // WriteOpenAIUpstreamClientError preserves a structured deterministic upstream
