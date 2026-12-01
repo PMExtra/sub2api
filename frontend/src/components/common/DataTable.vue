@@ -121,17 +121,82 @@
             v-for="(column, index) in columns"
             :key="column.key"
             scope="col"
-            :aria-sort="column.sortable ? getColumnAriaSort(column.key) : undefined"
+            :aria-sort="getHeaderAriaSort(column)"
             :class="[
               'sticky-header-cell py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-dark-400',
               getAdaptivePaddingClass(),
-              { 'cursor-pointer hover:bg-gray-100 dark:hover:bg-dark-700': column.sortable },
+              { 'cursor-pointer hover:bg-gray-100 dark:hover:bg-dark-700': column.sortable && !column.parts },
               getStickyColumnClass(column, index),
               column.class
             ]"
-            @click="column.sortable && handleSort(column.key)"
+            @click="column.sortable && !column.parts && handleSort(column.key)"
           >
-            <div :class="['flex items-center space-x-1', getHeaderContentAlignmentClass(column)]">
+            <div
+              v-if="column.parts"
+              :class="['flex items-center gap-0.5', getHeaderContentAlignmentClass(column)]"
+              data-test="merged-header"
+            >
+              <template v-for="(part, partIndex) in column.parts" :key="part.key">
+                <span
+                  v-if="partIndex > 0"
+                  class="text-gray-300 dark:text-dark-500"
+                  aria-hidden="true"
+                >·</span>
+                <button
+                  v-if="part.sortable"
+                  type="button"
+                  :data-sort-key="part.key"
+                  :aria-pressed="sortKey === part.key"
+                  :class="[
+                    'group/sort -my-1 inline-flex items-center gap-0.5 rounded px-1 py-1 uppercase tracking-wider transition-colors hover:bg-gray-100 dark:hover:bg-dark-700',
+                    sortKey === part.key ? 'text-primary-600 dark:text-primary-400' : ''
+                  ]"
+                  @click.stop="handleSort(part.key)"
+                >
+                  <slot
+                    :name="`header-${part.key}`"
+                    :column="part"
+                    :sort-key="sortKey"
+                    :sort-order="sortOrder"
+                  >
+                    <span>{{ part.label }}</span>
+                  </slot>
+                  <span
+                    :class="[
+                      'inline-flex h-5 w-4 flex-col items-center justify-center',
+                      sortKey === part.key ? '' : 'hidden group-hover/sort:inline-flex'
+                    ]"
+                    aria-hidden="true"
+                  >
+                    <svg
+                      class="h-2.5 w-2.5"
+                      :class="getSortIndicatorClass(part.key, 'asc')"
+                      fill="currentColor"
+                      viewBox="0 0 10 10"
+                    >
+                      <path d="M5 2L1.5 6.5h7L5 2z" />
+                    </svg>
+                    <svg
+                      class="-mt-0.5 h-2.5 w-2.5"
+                      :class="getSortIndicatorClass(part.key, 'desc')"
+                      fill="currentColor"
+                      viewBox="0 0 10 10"
+                    >
+                      <path d="M5 8L1.5 3.5h7L5 8z" />
+                    </svg>
+                  </span>
+                </button>
+                <span v-else class="px-1">
+                  <slot
+                    :name="`header-${part.key}`"
+                    :column="part"
+                    :sort-key="sortKey"
+                    :sort-order="sortOrder"
+                  >{{ part.label }}</slot>
+                </span>
+              </template>
+            </div>
+            <div v-else :class="['flex items-center space-x-1', getHeaderContentAlignmentClass(column)]">
               <slot
                 :name="`header-${column.key}`"
                 :column="column"
@@ -241,7 +306,20 @@
                 column.class
               ]"
             >
-              <slot :name="`cell-${column.key}`"
+              <div v-if="column.parts" class="flex flex-col items-start gap-1.5" data-test="merged-cell">
+                <div v-for="part in column.parts" :key="part.key" :data-field="part.key">
+                  <slot :name="`cell-${part.key}`"
+                        :row="item.row"
+                        :value="item.row[part.key]"
+                        :expanded="actionsExpanded">
+                    {{ part.formatter
+                       ? part.formatter(item.row[part.key], item.row)
+                       : item.row[part.key] }}
+                  </slot>
+                </div>
+              </div>
+              <slot v-else
+                    :name="`cell-${column.key}`"
                     :row="item.row"
                     :value="item.row[column.key]"
                     :expanded="actionsExpanded">
@@ -501,7 +579,13 @@ const collator = new Intl.Collator(undefined, {
 const getSortableKeys = () => {
   const keys = new Set<string>()
   for (const col of props.columns) {
-    if (col.sortable) keys.add(col.key)
+    if (col.parts) {
+      for (const part of col.parts) {
+        if (part.sortable) keys.add(part.key)
+      }
+    } else if (col.sortable) {
+      keys.add(col.key)
+    }
   }
   return keys
 }
@@ -564,6 +648,16 @@ const getSortIndicatorClass = (key: string, order: 'asc' | 'desc') => {
 const getColumnAriaSort = (key: string) => {
   if (sortKey.value !== key) return 'none'
   return sortOrder.value === 'asc' ? 'ascending' : 'descending'
+}
+
+const getHeaderAriaSort = (column: Column) => {
+  if (column.parts) {
+    const sortableParts = column.parts.filter((part) => part.sortable)
+    if (sortableParts.length === 0) return undefined
+    const active = sortableParts.find((part) => part.key === sortKey.value)
+    return active ? getColumnAriaSort(active.key) : 'none'
+  }
+  return column.sortable ? getColumnAriaSort(column.key) : undefined
 }
 
 const getHeaderContentAlignmentClass = (column: Column) => {
@@ -634,9 +728,21 @@ const resolveStableRowKey = (row: any): string | number | undefined => {
 
 const resolveRowKey = (row: any, index: number) => resolveStableRowKey(row) ?? index
 
-const dataColumns = computed(() => props.columns.filter((column) => column.key !== 'actions'))
+// Mobile cards list fields one per line, so merged columns are flattened back into their parts.
+const dataColumns = computed(() =>
+  props.columns
+    .flatMap((column) => column.parts ?? [column])
+    .filter((column) => column.key !== 'actions')
+)
 const columnsSignature = computed(() =>
-  props.columns.map((column) => `${column.key}:${column.sortable ? '1' : '0'}`).join('|')
+  props.columns
+    .map((column) => {
+      const parts = column.parts
+        ? `[${column.parts.map((part) => `${part.key}:${part.sortable ? '1' : '0'}`).join(',')}]`
+        : ''
+      return `${column.key}:${column.sortable ? '1' : '0'}${parts}`
+    })
+    .join('|')
 )
 
 watch(
