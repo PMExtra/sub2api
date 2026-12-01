@@ -357,4 +357,94 @@ describe('DataTable', () => {
 
     expect(wrapper.emitted('update:selectedKeys')?.at(-1)?.[0]).toEqual([99, 1, 2])
   })
+
+  describe('merged columns', () => {
+    const mergedColumns = [
+      {
+        key: 'name+id',
+        label: 'Name · ID',
+        parts: [
+          { key: 'name', label: 'Name', sortable: true },
+          { key: 'id', label: 'ID', sortable: true },
+          { key: 'note', label: 'Note', sortable: false }
+        ]
+      }
+    ]
+
+    it('keeps a single-line header where each sortable part sorts by its own key', async () => {
+      const wrapper = mount(DataTable, {
+        props: {
+          columns: mergedColumns,
+          data: [{ id: 1, name: 'Alpha', note: 'x' }],
+          rowKey: 'id',
+          serverSideSort: true
+        }
+      })
+
+      const header = wrapper.get('[data-test="merged-header"]')
+      expect(header.findAll('[data-sort-key]').map((el) => el.attributes('data-sort-key'))).toEqual(['name', 'id'])
+      expect(header.text()).toContain('Note')
+
+      await header.get('[data-sort-key="id"]').trigger('click')
+      expect(wrapper.emitted('sort')?.at(-1)).toEqual(['id', 'asc'])
+      expect(header.get('[data-sort-key="id"]').attributes('aria-pressed')).toBe('true')
+      expect(wrapper.get('th').attributes('aria-sort')).toBe('ascending')
+
+      await header.get('[data-sort-key="id"]').trigger('click')
+      expect(wrapper.emitted('sort')?.at(-1)).toEqual(['id', 'desc'])
+
+      await header.get('[data-sort-key="name"]').trigger('click')
+      expect(wrapper.emitted('sort')?.at(-1)).toEqual(['name', 'asc'])
+    })
+
+    it('keeps a persisted sort key that now lives inside a merged column', async () => {
+      localStorage.setItem('merged-sort', JSON.stringify({ key: 'id', order: 'desc' }))
+      const wrapper = mount(DataTable, {
+        props: {
+          columns: mergedColumns,
+          data: [{ id: 1, name: 'Alpha' }],
+          rowKey: 'id',
+          serverSideSort: true,
+          sortStorageKey: 'merged-sort'
+        }
+      })
+      await wrapper.vm.$nextTick()
+
+      expect(wrapper.get('[data-sort-key="id"]').attributes('aria-pressed')).toBe('true')
+      expect(wrapper.get('th').attributes('aria-sort')).toBe('descending')
+    })
+
+    it('renders each part slot stacked in one cell', () => {
+      const wrapper = mount(DataTable, {
+        props: {
+          columns: mergedColumns,
+          data: [{ id: 7, name: 'Alpha', note: 'n' }],
+          rowKey: 'id'
+        },
+        slots: {
+          'cell-name': '<template #cell-name="{ value }"><b data-test="name">{{ value }}</b></template>',
+          'cell-id': '<template #cell-id="{ value }"><i data-test="id">#{{ value }}</i></template>'
+        }
+      })
+
+      const cell = wrapper.get('[data-test="merged-cell"]')
+      expect(cell.findAll('[data-field]').map((el) => el.attributes('data-field'))).toEqual(['name', 'id', 'note'])
+      expect(cell.get('[data-test="name"]').text()).toBe('Alpha')
+      expect(cell.get('[data-test="id"]').text()).toBe('#7')
+      expect(cell.get('[data-field="note"]').text()).toBe('n')
+    })
+
+    it('flattens merged columns into separate fields on mobile cards', () => {
+      stubMobileMatchMedia()
+      const wrapper = mount(DataTable, {
+        props: {
+          columns: mergedColumns,
+          data: [{ id: 7, name: 'Alpha', note: 'n' }],
+          rowKey: 'id'
+        }
+      })
+
+      expect(wrapper.findAll('[data-field]').map((el) => el.attributes('data-field'))).toEqual(['name', 'id', 'note'])
+    })
+  })
 })
