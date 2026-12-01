@@ -85,6 +85,27 @@ func writeOpenAIUpstreamClientError(c *gin.Context, statusCode int, body []byte,
 	c.JSON(statusCode, gin.H{"error": errorPayload})
 }
 
+// writeOpenAIResponsesCommittedSSEError writes a Responses error as a
+// response.failed terminal event when the response is already committed as SSE
+// (the upstream-wait keepalive, a queue ping or the compact heartbeat flushed
+// 200 text/event-stream), and reports whether it did. A JSON body appended to
+// that stream would not be an SSE event, so Codex would only see the stream
+// close before response.completed and lose the upstream message.
+//
+// The event is terminal, so the response is marked committed and the handler
+// does not append its generic fallback response.failed after it.
+func writeOpenAIResponsesCommittedSSEError(c *gin.Context, statusCode int, errType, code, message string) bool {
+	if !isOpenAISSEStreamCommitted(c) {
+		return false
+	}
+	MarkResponseCommitted(c)
+	if strings.TrimSpace(code) == "" {
+		code = errType
+	}
+	writeOpenAICompactSSEFailureEvent(c, statusCode, errType, openAIResponsesFailedClientCode(code), message)
+	return true
+}
+
 // WriteOpenAIUpstreamClientError preserves a structured deterministic upstream
 // client error when the handler has exhausted all eligible accounts.
 func WriteOpenAIUpstreamClientError(c *gin.Context, statusCode int, body []byte, upstreamMsg string) {
