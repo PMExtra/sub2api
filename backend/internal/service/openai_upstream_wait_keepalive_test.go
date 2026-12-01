@@ -164,3 +164,52 @@ func TestForwardResponsesPingsStreamingClientWhileUpstreamHeadersAreLate(t *test
 	require.True(t, strings.HasPrefix(out, openAIResponsesUpstreamWaitPing), "a comment ping precedes the upstream answer, got %q", out)
 	require.Contains(t, out, "response.completed")
 }
+
+// A non-failover upstream error after the pings committed 200 SSE is written as
+// a response.failed event carrying the upstream message, not as a JSON body.
+func TestForwardResponsesLateClientErrorAfterPingsIsResponseFailedEvent(t *testing.T) {
+	srv, _ := slowHeadersUpstream(t, 1500*time.Millisecond, http.StatusBadRequest)
+	svc := upstreamWaitTestService()
+	body := []byte(`{"model":"gpt-5.4","input":"ping","stream":true}`)
+	c, rec := upstreamWaitTestContext("/v1/responses", body)
+
+	_, err := svc.Forward(context.Background(), c, upstreamWaitTestAccount(srv.URL), body)
+
+	require.Error(t, err)
+	require.Equal(t, http.StatusOK, rec.Code)
+	out := rec.Body.String()
+	require.True(t, strings.HasPrefix(out, openAIResponsesUpstreamWaitPing), "got %q", out)
+	require.Contains(t, out, "event: response.failed\ndata: ")
+	require.Contains(t, out, "upstream overloaded")
+	require.NotContains(t, out, `{"error"`)
+	require.True(t, IsResponseCommitted(c), "the handler must not append a fallback response.failed")
+}
+
+func TestClaudeErrorWritersEmitSSEEventOnceCommitted(t *testing.T) {
+	writers := map[string]func(c *gin.Context){
+		"antigravity": func(c *gin.Context) {
+			_ = (&AntigravityGatewayService{}).writeClaudeError(c, http.StatusBadRequest, "invalid_request_error", "bad input")
+		},
+		"gemini": func(c *gin.Context) {
+			_ = (&GeminiMessagesCompatService{}).writeClaudeError(c, http.StatusBadRequest, "invalid_request_error", "bad input")
+		},
+		"openai-messages": func(c *gin.Context) {
+			writeAnthropicError(c, http.StatusBadRequest, "invalid_request_error", "bad input")
+		},
+	}
+	for name, write := range writers {
+		t.Run(name, func(t *testing.T) {
+			c, rec := upstreamWaitTestContext("/v1/messages", messagesBody(true))
+			c.Writer.Header().Set("Content-Type", "text/event-stream")
+			c.Writer.WriteHeader(http.StatusOK)
+			_, _ = c.Writer.WriteString(anthropicUpstreamWaitPing)
+
+			write(c)
+
+			out := strings.TrimPrefix(rec.Body.String(), anthropicUpstreamWaitPing)
+			require.Regexp(t, `^event: ?error\ndata: ?\{`, out)
+			require.Contains(t, out, "bad input")
+			require.True(t, IsResponseCommitted(c))
+		})
+	}
+}

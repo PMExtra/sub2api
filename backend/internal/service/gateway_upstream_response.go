@@ -652,8 +652,11 @@ func gatewaySSEStarted(c *gin.Context) bool {
 	return c.Writer.Written() && strings.HasPrefix(strings.ToLower(c.Writer.Header().Get("Content-Type")), "text/event-stream")
 }
 
-// A concurrency or user-message queue may have already flushed a keepalive.
-// In that case the HTTP status is fixed, and a JSON body would be lost by SSE clients.
+// A concurrency or user-message queue, or the upstream-wait keepalive, may have
+// already flushed a ping. In that case the HTTP status is fixed, and a JSON body
+// would be lost by SSE clients. The SSE error event is the terminal event, so the
+// response is marked committed and the handler does not append its generic
+// fallback error after it.
 func writeGatewayErrorResponse(c *gin.Context, status int, errType, message string) {
 	payload := gin.H{
 		"type": "error",
@@ -663,6 +666,7 @@ func writeGatewayErrorResponse(c *gin.Context, status int, errType, message stri
 		},
 	}
 	if gatewaySSEStarted(c) {
+		MarkResponseCommitted(c)
 		MarkOpsStreamError(c, errType, message, status)
 		c.SSEvent("error", payload)
 		c.Writer.Flush()
