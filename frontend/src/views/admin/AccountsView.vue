@@ -85,6 +85,15 @@
                     />
                     <span>{{ t('admin.accounts.hideUnavailable5hWindow') }}</span>
                   </label>
+                  <label class="flex cursor-pointer items-center gap-2 py-1.5 text-sm text-gray-700 dark:text-gray-200">
+                    <input
+                      v-model="consumptionPaceEnabled"
+                      type="checkbox"
+                      data-test="toggle-consumption-pace"
+                      class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500 dark:border-dark-600 dark:bg-dark-800"
+                    />
+                    <span>{{ t('admin.accounts.showConsumptionPace') }}</span>
+                  </label>
                 </template>
               </AccountColumnsPanel>
 
@@ -568,6 +577,7 @@ import type { SelectOption } from '@/components/common/Select.vue'
 import AccountStatusIndicator from '@/components/account/AccountStatusIndicator.vue'
 import AccountUsageCell from '@/components/account/AccountUsageCell.vue'
 import { hideUnavailableFiveHourWindow } from '@/utils/usageWindowDisplay'
+import { consumptionPaceEnabled } from '@/utils/consumptionPace'
 import AccountTodayStatsCell from '@/components/account/AccountTodayStatsCell.vue'
 import AccountGroupsCell from '@/components/account/AccountGroupsCell.vue'
 import AccountCapacityCell from '@/components/account/AccountCapacityCell.vue'
