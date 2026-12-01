@@ -863,6 +863,9 @@ func writeOpenAIPassthroughErrorEnvelope(c *gin.Context, downstreamStatus int, u
 	if writeOpenAICompactSSEBridge(c, downstreamStatus, body) {
 		return
 	}
+	if writeOpenAIResponsesCommittedSSEError(c, downstreamStatus, "upstream_error", "", message) {
+		return
+	}
 	writeOpenAIPassthroughErrorHeaders(c.Writer.Header(), upstreamHeaders)
 	c.Data(downstreamStatus, "application/json; charset=utf-8", body)
 }
@@ -1023,6 +1026,9 @@ func writeOpenAIPassthroughStructuredErrorEnvelope(
 
 	payload, _ := json.Marshal(gin.H{"error": errorPayload})
 	if writeOpenAICompactSSEBridge(c, downstreamStatus, payload) {
+		return
+	}
+	if writeOpenAIResponsesCommittedSSEError(c, downstreamStatus, errType, code, message) {
 		return
 	}
 	writeOpenAIPassthroughErrorHeaders(c.Writer.Header(), upstreamHeaders)
