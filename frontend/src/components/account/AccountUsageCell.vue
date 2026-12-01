@@ -140,7 +140,7 @@
       </div>
       <div v-if="hasOpenAIUsageFallback" class="space-y-1">
         <UsageProgressBar
-          v-if="usageInfo?.five_hour"
+          v-if="usageInfo?.five_hour && showOpenAIFiveHourWindow"
           label="5h"
           :utilization="usageInfo.five_hour.utilization"
           :utilization-unknown="usageInfo.five_hour.utilization_unknown"
@@ -953,6 +953,16 @@ const geminiUsageAvailable = computed(() => {
 const hasOpenAIUsageFallback = computed(() => {
   if (props.account.platform !== 'openai' || props.account.type !== 'oauth') return false
   return !!usageInfo.value?.five_hour || !!usageInfo.value?.seven_day
+})
+
+// Upstream reported a real 7d window but no 5h window: the account has no 5h
+// limit (the backend only synthesizes an unknown 5h entry to carry local stats).
+const showOpenAIFiveHourWindow = computed(() => {
+  const fiveHour = usageInfo.value?.five_hour
+  if (!fiveHour) return false
+  if (!fiveHour.utilization_unknown) return true
+  const sevenDay = usageInfo.value?.seven_day
+  return !(sevenDay && !sevenDay.utilization_unknown)
 })
 
 const hasOpenAIQuotaObservation = computed(() => {
