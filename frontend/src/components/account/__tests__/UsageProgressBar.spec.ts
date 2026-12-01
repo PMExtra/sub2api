@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import UsageProgressBar from '../UsageProgressBar.vue'
+import { consumptionPaceEnabled, PACE_WINDOW_5H } from '@/utils/consumptionPace'
 
 vi.mock('vue-i18n', async () => {
   const actual = await vi.importActual<typeof import('vue-i18n')>('vue-i18n')
@@ -263,5 +264,66 @@ describe('UsageProgressBar', () => {
     const percent = wrapper.get('.h-1\\.5 + span')
     expect(percent.classes()).toContain('w-[32px]')
     expect(percent.classes()).toContain('text-right')
+  })
+
+  describe('consumption pace', () => {
+    const resetsAt = '2026-03-17T04:00:00Z' // 4h left of a 5h window → 20% elapsed
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date('2026-03-17T00:00:00Z'))
+      consumptionPaceEnabled.value = true
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+      consumptionPaceEnabled.value = true
+    })
+
+    const mountBar = (props: Record<string, unknown>) =>
+      mount(UsageProgressBar, {
+        props: { label: '5h', color: 'indigo', resetsAt, paceWindow: PACE_WINDOW_5H, ...props }
+      })
+
+    it.each([
+      [10, '0.5', 'text-green-600'],
+      [20, '1.0', 'text-green-600'],
+      [28, '1.4', 'text-amber-600'],
+      [40, '2.0', 'text-red-600']
+    ])('shows %s%% used as %s', (utilization, text, colorClass) => {
+      const wrapper = mountBar({ utilization })
+      const pace = wrapper.get('[data-test="consumption-pace"]')
+      expect(pace.text()).toContain('⋙')
+      expect(wrapper.get('[data-test="consumption-pace-value"]').text()).toBe(text)
+      expect(pace.classes()).toContain(colorClass)
+      wrapper.unmount()
+    })
+
+    it('is hidden without a pace window, with zero usage, or when disabled', async () => {
+      const noWindow = mountBar({ utilization: 40, paceWindow: undefined })
+      expect(noWindow.find('[data-test="consumption-pace"]').exists()).toBe(false)
+      noWindow.unmount()
+
+      const idle = mountBar({ utilization: 0 })
+      expect(idle.find('[data-test="consumption-pace"]').exists()).toBe(false)
+      idle.unmount()
+
+      const wrapper = mountBar({ utilization: 40 })
+      expect(wrapper.find('[data-test="consumption-pace"]').exists()).toBe(true)
+      consumptionPaceEnabled.value = false
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('[data-test="consumption-pace"]').exists()).toBe(false)
+      wrapper.unmount()
+    })
+
+    it('is hidden for unknown utilization and remaining-capacity bars', () => {
+      const unknown = mountBar({ utilization: 40, utilizationUnknown: true })
+      expect(unknown.find('[data-test="consumption-pace"]').exists()).toBe(false)
+      unknown.unmount()
+
+      const remaining = mountBar({ utilization: 40, remainingCapacity: true })
+      expect(remaining.find('[data-test="consumption-pace"]').exists()).toBe(false)
+      remaining.unmount()
+    })
   })
 })
