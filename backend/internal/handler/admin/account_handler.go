@@ -2699,7 +2699,7 @@ type BatchUsageRequest struct {
 	Force      bool    `json:"force"`
 }
 
-// GetBatchTodayStats 批量获取多个账号的今日统计。
+// GetBatchTodayStats 批量获取多个账号的今日或昨日统计。
 // POST /api/v1/admin/accounts/today-stats/batch
 func (h *AccountHandler) GetBatchTodayStats(c *gin.Context) {
 	var req BatchTodayStatsRequest
@@ -2708,13 +2708,20 @@ func (h *AccountHandler) GetBatchTodayStats(c *gin.Context) {
 		return
 	}
 
+	start, end, ok := accountStatsBatchWindow(c)
+	if !ok {
+		return
+	}
 	accountIDs := normalizeInt64IDList(req.AccountIDs)
 	if len(accountIDs) == 0 {
 		response.Success(c, gin.H{"stats": map[string]any{}})
 		return
 	}
 
-	cacheKey := buildAccountTodayStatsBatchCacheKey(accountIDs)
+	cacheKey := buildAccountTodayStatsBatchCacheKey(accountIDs) + ":" + start.Format(time.DateOnly)
+	if !end.IsZero() {
+		cacheKey += ":" + end.Format(time.DateOnly)
+	}
 	if cached, ok := accountTodayStatsBatchCache.Get(cacheKey); ok {
 		if cached.ETag != "" {
 			c.Header("ETag", cached.ETag)
@@ -2729,7 +2736,7 @@ func (h *AccountHandler) GetBatchTodayStats(c *gin.Context) {
 		return
 	}
 
-	stats, err := h.accountUsageService.GetTodayStatsBatch(c.Request.Context(), accountIDs)
+	stats, err := h.accountUsageService.GetDayStatsBatch(c.Request.Context(), accountIDs, start, end)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
@@ -2743,6 +2750,19 @@ func (h *AccountHandler) GetBatchTodayStats(c *gin.Context) {
 	}
 	c.Header("X-Snapshot-Cache", "miss")
 	response.Success(c, payload)
+}
+
+func accountStatsBatchWindow(c *gin.Context) (start, end time.Time, ok bool) {
+	today := timezone.Today()
+	switch c.Query("day") {
+	case "", "today":
+		return today, time.Time{}, true
+	case "yesterday":
+		return today.AddDate(0, 0, -1), today, true
+	default:
+		response.BadRequest(c, "day must be today or yesterday")
+		return time.Time{}, time.Time{}, false
+	}
 }
 
 // GetBatchUsage 批量获取多个账号的 current usage。
