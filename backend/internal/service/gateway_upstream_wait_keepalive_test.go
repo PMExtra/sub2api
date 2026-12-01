@@ -154,7 +154,7 @@ func bedrockEventStreamFrame(eventType string, payload []byte) []byte {
 func gatewayUpstreamWaitTestService(srv *httptest.Server) *GatewayService {
 	target, _ := url.Parse(srv.URL)
 	cfg := &config.Config{
-		Gateway:  config.GatewayConfig{StreamKeepaliveInterval: 1, MaxLineSize: defaultMaxLineSize},
+		Gateway:  config.GatewayConfig{StreamKeepaliveInterval: 1, UpstreamWaitPingDelaySeconds: 1, MaxLineSize: defaultMaxLineSize},
 		Security: config.SecurityConfig{URLAllowlist: config.URLAllowlistConfig{Enabled: false, AllowInsecureHTTP: true}},
 	}
 	return &GatewayService{

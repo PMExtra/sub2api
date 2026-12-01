@@ -17,6 +17,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 )
 
 // loopbackHTTPUpstream sends upstream requests over a real HTTP client to a
@@ -66,7 +67,7 @@ func slowHeadersUpstream(t *testing.T, delay time.Duration, status int) (*httpte
 
 func upstreamWaitTestService() *OpenAIGatewayService {
 	cfg := rawChatCompletionsTestConfig()
-	cfg.Gateway = config.GatewayConfig{StreamKeepaliveInterval: 1, MaxLineSize: defaultMaxLineSize}
+	cfg.Gateway = config.GatewayConfig{StreamKeepaliveInterval: 1, UpstreamWaitPingDelaySeconds: 1, MaxLineSize: defaultMaxLineSize}
 	return &OpenAIGatewayService{
 		cfg:                  cfg,
 		httpUpstream:         loopbackHTTPUpstream{client: &http.Client{}},
@@ -185,6 +186,67 @@ func TestForwardResponsesLateClientErrorAfterPingsIsResponseFailedEvent(t *testi
 	require.True(t, IsResponseCommitted(c), "the handler must not append a fallback response.failed")
 }
 
+func TestForwardResponsesPassthroughClientErrorAfterFailoverPingIsResponseFailedEvent(t *testing.T) {
+	slowUpstream, _ := slowHeadersUpstream(t, 1500*time.Millisecond, http.StatusBadGateway)
+	body := []byte(`{"model":"gpt-5.4","input":"ping","stream":true}`)
+	tests := []struct {
+		name         string
+		upstreamBody string
+		wantCode     string
+		wantMessage  string
+	}{
+		{
+			name:         "generic error",
+			upstreamBody: `{"error":{"message":"invalid input"}}`,
+			wantCode:     "upstream_error",
+			wantMessage:  "Upstream request failed",
+		},
+		{
+			name:         "structured error",
+			upstreamBody: `{"error":{"type":"invalid_request_error","code":"invalid_encrypted_content","message":"Encrypted content could not be verified"}}`,
+			wantCode:     "invalid_encrypted_content",
+			wantMessage:  "Encrypted content could not be verified",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := upstreamWaitTestService()
+			c, rec := upstreamWaitTestContext("/v1/responses", body)
+			before := OpenAICompactKeepaliveAdjustedWrittenSize(c)
+			_, err := svc.Forward(c.Request.Context(), c, upstreamWaitTestAccount(slowUpstream.URL), body)
+			var failoverErr *UpstreamFailoverError
+			require.ErrorAs(t, err, &failoverErr)
+			require.Equal(t, before, OpenAICompactKeepaliveAdjustedWrittenSize(c))
+			require.True(t, strings.HasPrefix(rec.Body.String(), openAIResponsesUpstreamWaitPing), "got %q", rec.Body.String())
+			pings := rec.Body.String()
+
+			passthroughUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(tc.upstreamBody))
+			}))
+			t.Cleanup(passthroughUpstream.Close)
+			account := upstreamWaitTestAccount(passthroughUpstream.URL)
+			account.ID++
+			account.Extra["openai_passthrough"] = true
+			_, err = svc.Forward(c.Request.Context(), c, account, body)
+			require.Error(t, err)
+			require.Equal(t, http.StatusOK, rec.Code)
+
+			payload, ok := strings.CutPrefix(rec.Body.String(), pings+"event: response.failed\ndata: ")
+			require.True(t, ok, "got %q", rec.Body.String())
+			payload, ok = strings.CutSuffix(payload, "\n\n")
+			require.True(t, ok, "got %q", rec.Body.String())
+			require.True(t, gjson.Valid(payload), "got %q", payload)
+			require.Equal(t, "response.failed", gjson.Get(payload, "type").String())
+			require.Equal(t, tc.wantCode, gjson.Get(payload, "response.error.code").String())
+			require.Equal(t, tc.wantMessage, gjson.Get(payload, "response.error.message").String())
+			require.Equal(t, "text/event-stream", c.Writer.Header().Get("Content-Type"))
+			require.True(t, IsResponseCommitted(c))
+		})
+	}
+}
+
 func TestClaudeErrorWritersEmitSSEEventOnceCommitted(t *testing.T) {
 	writers := map[string]func(c *gin.Context){
 		"antigravity": func(c *gin.Context) {
@@ -212,4 +274,56 @@ func TestClaudeErrorWritersEmitSSEEventOnceCommitted(t *testing.T) {
 			require.True(t, IsResponseCommitted(c))
 		})
 	}
+}
+
+func TestUpstreamWaitPingSchedule(t *testing.T) {
+	cases := []struct {
+		name                  string
+		cfg                   *config.Config
+		wantDelay, wantPeriod time.Duration
+	}{
+		{"nil config", nil, 0, 0},
+		{"disabled by default", &config.Config{Gateway: config.GatewayConfig{StreamKeepaliveInterval: 10}}, 0, 0},
+		{"delay then keepalive interval", &config.Config{Gateway: config.GatewayConfig{StreamKeepaliveInterval: 10, UpstreamWaitPingDelaySeconds: 90}}, 90 * time.Second, 10 * time.Second},
+		{"keepalive disabled reuses delay", &config.Config{Gateway: config.GatewayConfig{UpstreamWaitPingDelaySeconds: 90}}, 90 * time.Second, 90 * time.Second},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			delay, interval := upstreamWaitPingSchedule(tc.cfg)
+			require.Equal(t, tc.wantDelay, delay)
+			require.Equal(t, tc.wantPeriod, interval)
+		})
+	}
+}
+
+// With the delay unset (the default) a slow upstream gets no pings: the client
+// keeps the upstream HTTP status and error body.
+func TestForwardResponsesNoPingsWhenUpstreamWaitPingDisabled(t *testing.T) {
+	srv, _ := slowHeadersUpstream(t, 1500*time.Millisecond, http.StatusBadRequest)
+	svc := upstreamWaitTestService()
+	svc.cfg.Gateway.UpstreamWaitPingDelaySeconds = 0
+	body := []byte(`{"model":"gpt-5.4","input":"ping","stream":true}`)
+	c, rec := upstreamWaitTestContext("/v1/responses", body)
+
+	_, err := svc.Forward(context.Background(), c, upstreamWaitTestAccount(srv.URL), body)
+
+	require.Error(t, err)
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+	require.True(t, strings.HasPrefix(rec.Body.String(), `{"error"`), "got %q", rec.Body.String())
+}
+
+// An upstream that answers before the delay elapses is untouched: no ping, and
+// the HTTP status is still the upstream's.
+func TestForwardResponsesNoPingsWhenUpstreamAnswersBeforeDelay(t *testing.T) {
+	srv, _ := slowHeadersUpstream(t, 1500*time.Millisecond, http.StatusBadRequest)
+	svc := upstreamWaitTestService()
+	svc.cfg.Gateway.UpstreamWaitPingDelaySeconds = 3
+	body := []byte(`{"model":"gpt-5.4","input":"ping","stream":true}`)
+	c, rec := upstreamWaitTestContext("/v1/responses", body)
+
+	_, err := svc.Forward(context.Background(), c, upstreamWaitTestAccount(srv.URL), body)
+
+	require.Error(t, err)
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+	require.NotContains(t, rec.Body.String(), openAIResponsesUpstreamWaitPing)
 }
