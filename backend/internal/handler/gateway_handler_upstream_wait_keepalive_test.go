@@ -86,7 +86,7 @@ func runMessagesWithSlowUpstream(t *testing.T, srv *httptest.Server) *httptest.R
 	}
 	cfg := &config.Config{
 		RunMode:  config.RunModeSimple,
-		Gateway:  config.GatewayConfig{StreamKeepaliveInterval: 1},
+		Gateway:  config.GatewayConfig{StreamKeepaliveInterval: 1, UpstreamWaitPingDelaySeconds: 1},
 		Security: config.SecurityConfig{URLAllowlist: config.URLAllowlistConfig{Enabled: false, AllowInsecureHTTP: true}},
 	}
 	snapshot := service.NewSchedulerSnapshotService(&fakeSchedulerCache{accounts: accounts}, nil, nil, nil, nil)

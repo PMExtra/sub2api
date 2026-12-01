@@ -2104,6 +2104,16 @@ func TestValidateConfigErrors(t *testing.T) {
 			wantErr: "gateway.stream_keepalive_interval",
 		},
 		{
+			name:    "gateway upstream wait ping delay negative",
+			mutate:  func(c *Config) { c.Gateway.UpstreamWaitPingDelaySeconds = -1 },
+			wantErr: "gateway.upstream_wait_ping_delay_seconds",
+		},
+		{
+			name:    "gateway upstream wait ping delay too large",
+			mutate:  func(c *Config) { c.Gateway.UpstreamWaitPingDelaySeconds = 3601 },
+			wantErr: "gateway.upstream_wait_ping_delay_seconds",
+		},
+		{
 			name:    "gateway openai ws oauth max conns factor",
 			mutate:  func(c *Config) { c.Gateway.OpenAIWS.OAuthMaxConnsFactor = 0 },
 			wantErr: "gateway.openai_ws.oauth_max_conns_factor",
@@ -2809,6 +2819,9 @@ func TestLoad_DefaultGatewayImageStreamConfig(t *testing.T) {
 	}
 	if cfg.Gateway.StreamKeepaliveInterval != 10 {
 		t.Fatalf("stream_keepalive_interval = %d, want 10", cfg.Gateway.StreamKeepaliveInterval)
+	}
+	if cfg.Gateway.UpstreamWaitPingDelaySeconds != 0 {
+		t.Fatalf("upstream_wait_ping_delay_seconds = %d, want 0", cfg.Gateway.UpstreamWaitPingDelaySeconds)
 	}
 	if cfg.Gateway.ImageStreamDataIntervalTimeout != 900 {
 		t.Fatalf("image_stream_data_interval_timeout = %d, want 900", cfg.Gateway.ImageStreamDataIntervalTimeout)

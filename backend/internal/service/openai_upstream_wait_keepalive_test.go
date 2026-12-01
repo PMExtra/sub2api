@@ -66,7 +66,7 @@ func slowHeadersUpstream(t *testing.T, delay time.Duration, status int) (*httpte
 
 func upstreamWaitTestService() *OpenAIGatewayService {
 	cfg := rawChatCompletionsTestConfig()
-	cfg.Gateway = config.GatewayConfig{StreamKeepaliveInterval: 1, MaxLineSize: defaultMaxLineSize}
+	cfg.Gateway = config.GatewayConfig{StreamKeepaliveInterval: 1, UpstreamWaitPingDelaySeconds: 1, MaxLineSize: defaultMaxLineSize}
 	return &OpenAIGatewayService{
 		cfg:                  cfg,
 		httpUpstream:         loopbackHTTPUpstream{client: &http.Client{}},
@@ -212,4 +212,56 @@ func TestClaudeErrorWritersEmitSSEEventOnceCommitted(t *testing.T) {
 			require.True(t, IsResponseCommitted(c))
 		})
 	}
+}
+
+func TestUpstreamWaitPingSchedule(t *testing.T) {
+	cases := []struct {
+		name                  string
+		cfg                   *config.Config
+		wantDelay, wantPeriod time.Duration
+	}{
+		{"nil config", nil, 0, 0},
+		{"disabled by default", &config.Config{Gateway: config.GatewayConfig{StreamKeepaliveInterval: 10}}, 0, 0},
+		{"delay then keepalive interval", &config.Config{Gateway: config.GatewayConfig{StreamKeepaliveInterval: 10, UpstreamWaitPingDelaySeconds: 90}}, 90 * time.Second, 10 * time.Second},
+		{"keepalive disabled reuses delay", &config.Config{Gateway: config.GatewayConfig{UpstreamWaitPingDelaySeconds: 90}}, 90 * time.Second, 90 * time.Second},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			delay, interval := upstreamWaitPingSchedule(tc.cfg)
+			require.Equal(t, tc.wantDelay, delay)
+			require.Equal(t, tc.wantPeriod, interval)
+		})
+	}
+}
+
+// With the delay unset (the default) a slow upstream gets no pings: the client
+// keeps the upstream HTTP status and error body.
+func TestForwardResponsesNoPingsWhenUpstreamWaitPingDisabled(t *testing.T) {
+	srv, _ := slowHeadersUpstream(t, 1500*time.Millisecond, http.StatusBadRequest)
+	svc := upstreamWaitTestService()
+	svc.cfg.Gateway.UpstreamWaitPingDelaySeconds = 0
+	body := []byte(`{"model":"gpt-5.4","input":"ping","stream":true}`)
+	c, rec := upstreamWaitTestContext("/v1/responses", body)
+
+	_, err := svc.Forward(context.Background(), c, upstreamWaitTestAccount(srv.URL), body)
+
+	require.Error(t, err)
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+	require.True(t, strings.HasPrefix(rec.Body.String(), `{"error"`), "got %q", rec.Body.String())
+}
+
+// An upstream that answers before the delay elapses is untouched: no ping, and
+// the HTTP status is still the upstream's.
+func TestForwardResponsesNoPingsWhenUpstreamAnswersBeforeDelay(t *testing.T) {
+	srv, _ := slowHeadersUpstream(t, 1500*time.Millisecond, http.StatusBadRequest)
+	svc := upstreamWaitTestService()
+	svc.cfg.Gateway.UpstreamWaitPingDelaySeconds = 3
+	body := []byte(`{"model":"gpt-5.4","input":"ping","stream":true}`)
+	c, rec := upstreamWaitTestContext("/v1/responses", body)
+
+	_, err := svc.Forward(context.Background(), c, upstreamWaitTestAccount(srv.URL), body)
+
+	require.Error(t, err)
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+	require.NotContains(t, rec.Body.String(), openAIResponsesUpstreamWaitPing)
 }
