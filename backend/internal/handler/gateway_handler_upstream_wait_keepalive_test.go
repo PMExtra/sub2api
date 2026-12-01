@@ -123,7 +123,7 @@ func requireSSEOnly(t *testing.T, body string) {
 		if line == "" {
 			continue
 		}
-		require.True(t, strings.HasPrefix(line, "event: ") || strings.HasPrefix(line, "data: "), "non-SSE line %q in %q", line, body)
+		require.True(t, strings.HasPrefix(line, "event:") || strings.HasPrefix(line, "data:"), "non-SSE line %q in %q", line, body)
 	}
 }
 
@@ -156,5 +156,21 @@ func TestGatewayMessagesExhaustedFailoverAfterUpstreamWaitPingsIsSSEError(t *tes
 	body := rec.Body.String()
 	require.True(t, strings.HasPrefix(body, upstreamWaitPing+upstreamWaitPing), "got %q", body)
 	require.Contains(t, body, `data: {"type":"error"`)
+	requireSSEOnly(t, body)
+}
+
+// A non-failover upstream error after the pings is written once, as the
+// service's SSE error event; the handler must not append a generic second one.
+func TestGatewayMessagesNonFailoverErrorAfterUpstreamWaitPingsIsSingleSSEError(t *testing.T) {
+	srv, calls := slowScriptedUpstream(t, 1500*time.Millisecond, http.StatusBadRequest)
+
+	rec := runMessagesWithSlowUpstream(t, srv)
+
+	require.Equal(t, 1, calls(), "a 400 does not fail over")
+	require.Equal(t, http.StatusOK, rec.Code)
+	body := rec.Body.String()
+	require.True(t, strings.HasPrefix(body, upstreamWaitPing), "got %q", body)
+	require.Equal(t, 1, strings.Count(body, `"type":"error"`), "exactly one error event, got %q", body)
+	require.NotContains(t, body, "Upstream request failed")
 	requireSSEOnly(t, body)
 }

@@ -1948,10 +1948,7 @@ func (s *GeminiMessagesCompatService) writeGeminiMappedError(c *gin.Context, acc
 		"upstream_error",
 		"Upstream request failed",
 	); matched {
-		c.JSON(status, gin.H{
-			"type":  "error",
-			"error": gin.H{"type": errType, "message": errMsg},
-		})
+		writeGatewayErrorResponse(c, status, errType, errMsg)
 		if upstreamMsg == "" {
 			upstreamMsg = errMsg
 		}
@@ -2068,10 +2065,7 @@ func (s *GeminiMessagesCompatService) writeGeminiMappedError(c *gin.Context, acc
 		}
 	}
 
-	c.JSON(statusCode, gin.H{
-		"type":  "error",
-		"error": gin.H{"type": errType, "message": errMsg},
-	})
+	writeGatewayErrorResponse(c, statusCode, errType, errMsg)
 	if upstreamMsg == "" {
 		return fmt.Errorf("upstream error: %d", upstreamStatus)
 	}
@@ -2636,12 +2630,12 @@ func generateAnthropicMsgID() string {
 	return "msg_01" + string(b)
 }
 
+// writeClaudeError writes an Anthropic error body, or an SSE error event when a
+// keepalive ping (possibly sent while an earlier account in a mixed group was
+// still waiting for its upstream headers) already committed the response.
 func (s *GeminiMessagesCompatService) writeClaudeError(c *gin.Context, status int, errType, message string) error {
 	MarkResponseCommitted(c)
-	c.JSON(status, gin.H{
-		"type":  "error",
-		"error": gin.H{"type": errType, "message": message},
-	})
+	writeGatewayErrorResponse(c, status, errType, message)
 	return fmt.Errorf("%s", message)
 }
 
