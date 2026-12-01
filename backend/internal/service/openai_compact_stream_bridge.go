@@ -123,13 +123,20 @@ func writeOpenAICompactSSEFailureMessage(c *gin.Context, statusCode int, errType
 // Codex 把它们判为致命错误并直接终止会话，所有写 response.failed 的路径都改写为
 // 可重试的 openAICapacityShedRetryableClientCode（见该常量注释）。
 func writeOpenAICompactSSEFailureWithCode(c *gin.Context, statusCode int, code, message string) {
+	writeOpenAICompactSSEFailureEvent(c, statusCode, "upstream_error", openAIResponsesFailedClientCode(code), message)
+}
+
+// openAIResponsesFailedClientCode returns the response.error.code to write in a
+// synthesized response.failed: upstream_error when empty, and the retryable code
+// in place of a capacity-shed code (see writeOpenAICompactSSEFailureWithCode).
+func openAIResponsesFailedClientCode(code string) string {
 	switch strings.ToLower(strings.TrimSpace(code)) {
 	case "":
-		code = "upstream_error"
+		return "upstream_error"
 	case "server_is_overloaded", "slow_down":
-		code = openAICapacityShedRetryableClientCode
+		return openAICapacityShedRetryableClientCode
 	}
-	writeOpenAICompactSSEFailureEvent(c, statusCode, "upstream_error", code, message)
+	return code
 }
 
 func writeOpenAICompactSSEFailureEvent(c *gin.Context, statusCode int, opsErrType, code, message string) {

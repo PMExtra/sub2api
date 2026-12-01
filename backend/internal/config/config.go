@@ -1163,6 +1163,10 @@ type GatewayConfig struct {
 	StreamDataIntervalTimeout int `mapstructure:"stream_data_interval_timeout"`
 	// StreamKeepaliveInterval: 流式 keepalive 间隔（秒），0表示禁用
 	StreamKeepaliveInterval int `mapstructure:"stream_keepalive_interval"`
+	// UpstreamWaitPingDelaySeconds: 流式请求等待上游响应头超过该秒数后开始向客户端发送 ping，
+	// 之后按 StreamKeepaliveInterval 间隔继续（其为 0 时沿用本值），直到上游响应头到达；0 表示禁用。
+	// ping 会提前提交 200 SSE 响应头，此后上游响应头不再透传、错误改以流内事件回传。
+	UpstreamWaitPingDelaySeconds int `mapstructure:"upstream_wait_ping_delay_seconds"`
 	// ImageStreamDataIntervalTimeout: 图片流数据间隔超时（秒），0表示禁用
 	ImageStreamDataIntervalTimeout int `mapstructure:"image_stream_data_interval_timeout"`
 	// ImageStreamKeepaliveInterval: 图片流式 keepalive 间隔（秒），0表示禁用
@@ -2649,6 +2653,7 @@ func setDefaults() {
 	viper.SetDefault("gateway.concurrency_slot_ttl_minutes", 30) // 并发槽位过期时间（支持超长请求）
 	viper.SetDefault("gateway.stream_data_interval_timeout", 180)
 	viper.SetDefault("gateway.stream_keepalive_interval", 10)
+	viper.SetDefault("gateway.upstream_wait_ping_delay_seconds", 0)
 	viper.SetDefault("gateway.image_stream_data_interval_timeout", 900)
 	viper.SetDefault("gateway.image_stream_keepalive_interval", 10)
 	viper.SetDefault("gateway.image_nonstream_keepalive_interval", 0)
@@ -3566,6 +3571,9 @@ func (c *Config) Validate() error {
 	if c.Gateway.StreamKeepaliveInterval != 0 &&
 		(c.Gateway.StreamKeepaliveInterval < 5 || c.Gateway.StreamKeepaliveInterval > 30) {
 		return fmt.Errorf("gateway.stream_keepalive_interval must be 0 or between 5-30 seconds")
+	}
+	if c.Gateway.UpstreamWaitPingDelaySeconds < 0 || c.Gateway.UpstreamWaitPingDelaySeconds > 3600 {
+		return fmt.Errorf("gateway.upstream_wait_ping_delay_seconds must be between 0 and 3600")
 	}
 	if c.Gateway.ImageStreamDataIntervalTimeout < 0 {
 		return fmt.Errorf("gateway.image_stream_data_interval_timeout must be non-negative")
