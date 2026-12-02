@@ -21,6 +21,8 @@ export default {
       dataActions: 'Data',
       toolActions: 'Tools',
       viewColumns: 'Columns',
+      displayOptions: 'Display',
+      hideUnavailable5hWindow: 'Auto-hide unavailable 5h window',
       mergeColumn: 'Merge',
       mergeColumnHint: 'Show in the same column as "{name}"',
       loadFactorDefaultHint: 'Load factor not set; concurrency is used',

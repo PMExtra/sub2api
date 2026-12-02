@@ -21,6 +21,8 @@ export default {
       dataActions: '数据操作',
       toolActions: '工具',
       viewColumns: '列显示',
+      displayOptions: '显示选项',
+      hideUnavailable5hWindow: '自动隐藏不可用的 5h 窗口',
       mergeColumn: '合并',
       mergeColumnHint: '与「{name}」合并为一列显示',
       loadFactorDefaultHint: '未设置负载因子，按并发数计算',
