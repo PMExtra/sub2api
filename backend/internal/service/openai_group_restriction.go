@@ -11,6 +11,18 @@ import (
 
 var ErrCodexOnly = errors.New("this group only allows Codex official clients")
 
+type codexGroupVersionError struct {
+	result CodexClientRestrictionDetectionResult
+}
+
+func (e codexGroupVersionError) Error() string {
+	return CodexClientRestrictionMessage(e.result)
+}
+
+func (e codexGroupVersionError) Unwrap() error {
+	return ErrCodexOnly
+}
+
 type openAIGroupRoutingKey struct{}
 
 // Keep the authenticated API key and ctxkey.Group intact: authorization and
@@ -72,6 +84,13 @@ func (s *OpenAIGatewayService) withCodexGroupRouting(c *gin.Context, group *Grou
 	result := s.detectCodexClientRestriction(c, clientPolicyAccount, body)
 	if result.Matched {
 		return ctx, nil
+	}
+	// Version failures already identify an official client and must stop routing.
+	switch result.Reason {
+	case CodexClientRestrictionReasonVersionTooLow, CodexClientRestrictionReasonVersionTooHigh:
+		return ctx, codexGroupVersionError{result: result}
+	case CodexClientRestrictionReasonVersionUndetectable:
+		return ctx, ErrCodexOnly
 	}
 	// Official catalog refreshes send identity headers without generation session fingerprints.
 	// The detector has already applied deny rules and validated the official client version.
