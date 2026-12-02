@@ -125,6 +125,10 @@ describe('admin AccountsView merged columns', () => {
 
     const keys = columnKeys(wrapper)
     expect(keys).toEqual(expect.arrayContaining(['name', 'id', 'capacity', 'status', 'schedulable', 'priority']))
+    expect(keys.slice(keys.indexOf('name'), keys.indexOf('name') + 2)).toEqual(['name', 'id'])
+    expect(keys.slice(keys.indexOf('last_used_at'), keys.indexOf('last_used_at') + 3)).toEqual([
+      'last_used_at', 'expires_at', 'created_at'
+    ])
     expect(keys).not.toContain('load_factor')
   })
 
@@ -156,20 +160,27 @@ describe('admin AccountsView merged columns', () => {
 
   it('folds merged fields into the predecessor column and keeps per-part sortability', async () => {
     hideColumns([])
-    localStorage.setItem('account-merged-columns', JSON.stringify(['id', 'status', 'schedulable', 'load_factor']))
+    localStorage.setItem('account-merged-columns', JSON.stringify([
+      'id', 'status', 'schedulable', 'load_factor', 'expires_at', 'created_at'
+    ]))
 
     const wrapper = mountView()
     await flushPromises()
 
     const keys = columnKeys(wrapper)
-    expect(keys).toEqual(expect.arrayContaining(['name+id', 'capacity+status+schedulable', 'priority+load_factor']))
+    expect(keys).toEqual(expect.arrayContaining([
+      'id+name', 'capacity+status+schedulable', 'priority+load_factor', 'last_used_at+expires_at+created_at'
+    ]))
     expect(keys).not.toContain('id')
     expect(keys).not.toContain('status')
-    expect(wrapper.get('[data-column="name+id"]').attributes('data-parts')).toBe('name*,id*')
+    expect(wrapper.get('[data-column="id+name"]').attributes('data-parts')).toBe('id*,name*')
     expect(wrapper.get('[data-column="capacity+status+schedulable"]').attributes('data-parts')).toBe(
       'capacity,status*,schedulable*'
     )
     expect(wrapper.get('[data-column="priority+load_factor"]').attributes('data-parts')).toBe('priority*,load_factor')
+    expect(wrapper.get('[data-column="last_used_at+expires_at+created_at"]').attributes('data-parts')).toBe(
+      'last_used_at*,expires_at*,created_at*'
+    )
   })
 
   it('treats a merged field as the leading field when the previous field is hidden', async () => {
