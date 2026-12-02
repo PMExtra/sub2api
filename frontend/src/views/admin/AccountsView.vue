@@ -136,6 +136,22 @@
 
                       <div class="my-2 border-t border-gray-100 dark:border-dark-700"></div>
                       <div class="px-2 py-2">
+                        <div class="text-xs font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500">
+                          {{ t('admin.accounts.displayOptions') }}
+                        </div>
+                      </div>
+                      <button
+                        data-test="toggle-hide-unavailable-5h"
+                        :aria-pressed="hideUnavailableFiveHourWindow"
+                        @click="hideUnavailableFiveHourWindow = !hideUnavailableFiveHourWindow"
+                        class="flex w-full items-center justify-between rounded-md px-3 py-2 text-sm text-gray-700 transition-colors hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-dark-700"
+                      >
+                        <span class="truncate">{{ t('admin.accounts.hideUnavailable5hWindow') }}</span>
+                        <Icon v-if="hideUnavailableFiveHourWindow" name="check" size="sm" class="text-primary-500" />
+                      </button>
+
+                      <div class="my-2 border-t border-gray-100 dark:border-dark-700"></div>
+                      <div class="px-2 py-2">
                         <div class="flex items-center justify-between gap-3">
                           <span class="text-xs font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500">
                             {{ t('admin.accounts.viewColumns') }}
@@ -569,6 +585,7 @@ import ScheduledTestsPanel from '@/components/admin/account/ScheduledTestsPanel.
 import type { SelectOption } from '@/components/common/Select.vue'
 import AccountStatusIndicator from '@/components/account/AccountStatusIndicator.vue'
 import AccountUsageCell from '@/components/account/AccountUsageCell.vue'
+import { hideUnavailableFiveHourWindow } from '@/utils/usageWindowDisplay'
 import AccountTodayStatsCell from '@/components/account/AccountTodayStatsCell.vue'
 import AccountGroupsCell from '@/components/account/AccountGroupsCell.vue'
 import AccountCapacityCell from '@/components/account/AccountCapacityCell.vue'

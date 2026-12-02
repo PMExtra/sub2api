@@ -883,7 +883,16 @@ func shouldRefreshOpenAICodexSnapshot(account *Account, usage *UsageInfo, now ti
 	if usage == nil {
 		return true
 	}
-	if usage.FiveHour == nil || usage.SevenDay == nil {
+	// A window observed as empty upstream (window_minutes=0) is dropped from
+	// usage but still counts as observed; it must not force a re-probe.
+	observed := func(progress *UsageProgress, usedKey string) bool {
+		if progress != nil {
+			return true
+		}
+		_, ok := account.Extra[usedKey]
+		return ok
+	}
+	if !observed(usage.FiveHour, "codex_5h_used_percent") || !observed(usage.SevenDay, "codex_7d_used_percent") {
 		return true
 	}
 	if account.IsRateLimited() {
@@ -1703,9 +1712,10 @@ func buildCodexUsageProgressFromExtra(extra map[string]any, window string, now t
 	}
 
 	var (
-		usedPercentKey string
-		resetAfterKey  string
-		resetAtKey     string
+		usedPercentKey   string
+		resetAfterKey    string
+		resetAtKey       string
+		windowMinutesKey string
 	)
 
 	switch window {
@@ -1713,16 +1723,24 @@ func buildCodexUsageProgressFromExtra(extra map[string]any, window string, now t
 		usedPercentKey = "codex_5h_used_percent"
 		resetAfterKey = "codex_5h_reset_after_seconds"
 		resetAtKey = "codex_5h_reset_at"
+		windowMinutesKey = "codex_5h_window_minutes"
 	case "7d":
 		usedPercentKey = "codex_7d_used_percent"
 		resetAfterKey = "codex_7d_reset_after_seconds"
 		resetAtKey = "codex_7d_reset_at"
+		windowMinutesKey = "codex_7d_window_minutes"
 	default:
 		return nil
 	}
 
 	usedRaw, ok := extra[usedPercentKey]
 	if !ok {
+		return nil
+	}
+	// Upstream reports a window it does not enforce as an empty slot
+	// (window_minutes=0); treat it as absent. Legacy snapshots without the
+	// window_minutes key are still trusted.
+	if minutesRaw, ok := extra[windowMinutesKey]; ok && parseExtraInt(minutesRaw) <= 0 {
 		return nil
 	}
 
