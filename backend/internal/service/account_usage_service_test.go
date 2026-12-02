@@ -53,6 +53,11 @@ func TestShouldRefreshOpenAICodexSnapshot(t *testing.T) {
 		t.Fatal("expected missing 5h snapshot to require refresh")
 	}
 
+	emptyWindow := &Account{Extra: map[string]any{"codex_5h_used_percent": 0.0, "codex_5h_window_minutes": 0}}
+	if shouldRefreshOpenAICodexSnapshot(emptyWindow, &UsageInfo{FiveHour: nil, SevenDay: &UsageProgress{}}, now) {
+		t.Fatal("expected an observed-but-empty 5h window not to force refresh")
+	}
+
 	staleAt := now.Add(-(openAIProbeCacheTTL + time.Minute)).Format(time.RFC3339)
 	if !shouldRefreshOpenAICodexSnapshot(&Account{
 		Platform: PlatformOpenAI,
@@ -345,4 +350,30 @@ func TestBuildCodexUsageProgressFromExtra_ZerosExpiredWindow(t *testing.T) {
 			t.Fatalf("expected Utilization=0 for expired 7d window, got %v", progress.Utilization)
 		}
 	})
+}
+
+func TestBuildCodexUsageProgressFromExtra_ZeroWindowMinutesIsAbsent(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 2, 4, 0, 0, 0, time.UTC)
+	extra := map[string]any{
+		"codex_5h_used_percent":        0.0,
+		"codex_5h_reset_after_seconds": 0,
+		"codex_5h_reset_at":            "2026-12-02T00:36:19Z",
+		"codex_5h_window_minutes":      0,
+		"codex_7d_used_percent":        12.0,
+		"codex_7d_reset_at":            "2026-12-08T18:53:14Z",
+		"codex_7d_window_minutes":      10080,
+	}
+	if progress := buildCodexUsageProgressFromExtra(extra, "5h", now); progress != nil {
+		t.Fatalf("expected nil 5h progress for window_minutes=0, got %+v", progress)
+	}
+	progress := buildCodexUsageProgressFromExtra(extra, "7d", now)
+	if progress == nil || progress.Utilization != 12.0 {
+		t.Fatalf("expected 7d progress with Utilization=12, got %+v", progress)
+	}
+
+	delete(extra, "codex_5h_window_minutes")
+	if buildCodexUsageProgressFromExtra(extra, "5h", now) == nil {
+		t.Fatal("expected legacy 5h snapshot without window_minutes to be kept")
+	}
 }
