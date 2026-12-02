@@ -426,7 +426,8 @@ func (s *OpenAIGatewayService) buildOpenAIAlphaSearchRequest(ctx context.Context
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 
-	if account.Type == AccountTypeOAuth {
+	switch account.Type {
+	case AccountTypeOAuth:
 		req.Host = "chatgpt.com"
 		if err := resolveAndSetOpenAIChatGPTAccountHeaders(ctx, s.accountRepo, req.Header, account); err != nil {
 			return nil, fmt.Errorf("resolve chatgpt account headers: %w", err)
@@ -458,7 +459,7 @@ func (s *OpenAIGatewayService) buildOpenAIAlphaSearchRequest(ctx context.Context
 			req.Header.Set("User-Agent", canonical.userAgent)
 		}
 		enforceCodexIdentityHeadersWithUA(req.Header, s.codexIdentityOverrideUA(account))
-	} else if account.Type == AccountTypeAPIKey {
+	case AccountTypeAPIKey:
 		// 客户端 UA 已随白名单转发；与 /responses 的 API Key 路径一致，
 		// 账号自定义 UA 覆盖客户端 UA，全局 gateway.force_codex_cli 再覆盖二者。
 		if customUA := account.GetOpenAIUserAgent(); customUA != "" {
