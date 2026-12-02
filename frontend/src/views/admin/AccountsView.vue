@@ -431,22 +431,22 @@
             />
           </template>
           <template #cell-priority="{ row }">
-            <AccountPriorityCell
+            <AccountSchedulingValueCell
               :account="row"
+              field="priority"
+              :save-account="saveAccountSchedulingValue"
               @updated="handleAccountUpdated"
               @error="(message: string) => appStore.showError(message)"
             />
           </template>
           <template #cell-load_factor="{ row }">
-            <span
-              v-if="row.load_factor != null && row.load_factor > 0"
-              class="text-sm text-gray-700 dark:text-gray-300"
-            >{{ row.load_factor }}</span>
-            <span
-              v-else
-              class="text-sm text-gray-400 dark:text-gray-500"
-              :title="t('admin.accounts.loadFactorDefaultHint')"
-            >{{ row.concurrency > 0 ? row.concurrency : 1 }}</span>
+            <AccountSchedulingValueCell
+              :account="row"
+              field="load_factor"
+              :save-account="saveAccountSchedulingValue"
+              @updated="handleAccountUpdated"
+              @error="(message: string) => appStore.showError(message)"
+            />
           </template>
           <template #header-scheduler_score="{ column }">
             <div class="flex items-center">
@@ -590,7 +590,7 @@ import AccountTodayStatsCell from '@/components/account/AccountTodayStatsCell.vu
 import AccountGroupsCell from '@/components/account/AccountGroupsCell.vue'
 import AccountCapacityCell from '@/components/account/AccountCapacityCell.vue'
 import UpstreamBillingRateCell from '@/components/account/UpstreamBillingRateCell.vue'
-import AccountPriorityCell from '@/components/account/AccountPriorityCell.vue'
+import AccountSchedulingValueCell from '@/components/account/AccountSchedulingValueCell.vue'
 import PlatformTypeBadge from '@/components/common/PlatformTypeBadge.vue'
 import Icon from '@/components/icons/Icon.vue'
 import ErrorPassthroughRulesModal from '@/components/admin/ErrorPassthroughRulesModal.vue'
@@ -603,7 +603,7 @@ import { extractApiErrorMessage } from '@/utils/apiError'
 import { sanitizeUrl } from '@/utils/url'
 import { getFloatingPanelPosition } from '@/utils/floatingPanel'
 import { formatMultiplier } from '@/utils/formatters'
-import type { Account, AccountListItem, AccountPlatform, AccountSchedulerGroupScore, AccountType, AccountUsageInfo, Proxy as AccountProxy, AdminGroup, WindowStats, ClaudeModel, UpstreamBillingProbeSnapshot } from '@/types'
+import type { Account, AccountListItem, AccountPlatform, AccountSchedulerGroupScore, AccountType, AccountUsageInfo, Proxy as AccountProxy, AdminGroup, WindowStats, ClaudeModel, UpstreamBillingProbeSnapshot, UpdateAccountRequest } from '@/types'
 
 const { t } = useI18n()
 const appStore = useAppStore()
@@ -2480,6 +2480,19 @@ const handleProbeUpstreamBilling = async (account: Account) => {
     appStore.showError(extractApiErrorMessage(error, t('admin.accounts.upstreamBilling.probeFailed')))
   } finally {
     probingUpstreamBilling.delete(account.id)
+  }
+}
+const schedulingSaves = new Map<number, Promise<Account>>()
+const saveAccountSchedulingValue = async (id: number, updates: UpdateAccountRequest) => {
+  // The account update API reads the account before writing it. Serialize edits to the same row.
+  const previous = schedulingSaves.get(id)
+  const pending = (previous?.catch(() => undefined) ?? Promise.resolve())
+    .then(() => adminAPI.accounts.update(id, updates))
+  schedulingSaves.set(id, pending)
+  try {
+    return await pending
+  } finally {
+    if (schedulingSaves.get(id) === pending) schedulingSaves.delete(id)
   }
 }
 const handleAccountUpdated = (updatedAccount: Account) => {
