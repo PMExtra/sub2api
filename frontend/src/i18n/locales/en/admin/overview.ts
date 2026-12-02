@@ -1247,11 +1247,11 @@ export default {
       },
       codex: {
         title: 'Codex client restriction',
-        tooltip: 'Keep requests that pass Codex client detection in this group. Other requests use the fallback OpenAI group; authorization, pricing and usage attribution remain with the original group.',
+        tooltip: 'Keep requests that pass Codex client detection in this group. Authorization, pricing and usage attribution follow the original group.',
         enabled: 'Codex official clients only',
         disabled: 'Allow all clients',
         fallbackGroup: 'Fallback group',
-        fallbackHint: 'Requests that fail Codex detection use this group. Leave empty to reject. Target accounts must allow these clients.',
+        fallbackHint: 'Requests that fail Codex detection can use this group. Official Codex clients that fail version checks are always rejected. Leave empty to reject all requests that fail detection.',
         noFallback: 'No fallback (reject)'
       },
       openaiMessages: {

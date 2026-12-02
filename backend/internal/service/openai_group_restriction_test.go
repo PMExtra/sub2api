@@ -73,6 +73,49 @@ func TestCodexGroupRouting(t *testing.T) {
 	}
 }
 
+func TestCodexGroupRoutingRejectsInvalidVersionsBeforeFallback(t *testing.T) {
+	settings := NewSettingService(&codexPolicyMigrationRepoStub{values: map[string]string{
+		SettingKeyMinCodexVersion: "0.141.0",
+		SettingKeyMaxCodexVersion: "0.200.0",
+	}}, &config.Config{})
+	fallback := &Group{ID: 2, Platform: PlatformOpenAI, Status: StatusActive}
+	group := &Group{ID: 1, Platform: PlatformOpenAI, CodexOnly: true, FallbackGroupID: &fallback.ID}
+	svc := &OpenAIGatewayService{
+		settingService:    settings,
+		schedulerSnapshot: &SchedulerSnapshotService{groupRepo: codexRoutingGroupRepo{groups: map[int64]*Group{fallback.ID: fallback}}},
+	}
+	for _, tc := range []struct {
+		name, userAgent, message string
+		wantGroup                *Group
+	}{
+		{name: "below minimum", userAgent: "codex_cli_rs/0.140.0", message: "below the minimum required version (0.141.0)"},
+		{name: "above maximum", userAgent: "codex_cli_rs/0.201.0", message: "exceeds the maximum allowed version (0.200.0)"},
+		{name: "unparseable version", userAgent: "codex_cli_rs/latest", message: ErrCodexOnly.Error()},
+		{name: "supported version", userAgent: "codex_cli_rs/0.180.0", wantGroup: group},
+		{name: "third party", userAgent: "curl/8.0", wantGroup: fallback},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, catalog := range []bool{false, true} {
+				c := codexRoutingContext(group, !catalog)
+				c.Request.Header.Set("User-Agent", tc.userAgent)
+				if catalog {
+					c.Request.Method = http.MethodGet
+					c.Request.URL.Path = "/v1/models"
+				}
+				ctx, err := svc.withCodexGroupRouting(c, group, nil, catalog)
+				if tc.wantGroup == nil {
+					require.ErrorIs(t, err, ErrCodexOnly, "catalog=%t", catalog)
+					require.ErrorContains(t, err, tc.message)
+					require.Same(t, group, OpenAIRoutingGroup(ctx, group))
+					continue
+				}
+				require.NoError(t, err, "catalog=%t", catalog)
+				require.Same(t, tc.wantGroup, OpenAIRoutingGroup(ctx, group))
+			}
+		})
+	}
+}
+
 func TestCodexGroupRoutingFailsClosedForInvalidTarget(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
