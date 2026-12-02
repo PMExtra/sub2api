@@ -38,7 +38,8 @@ func (h *OpenAIGatewayHandler) CodexModels(c *gin.Context) {
 		return
 	}
 
-	if !h.prepareCodexGroupRouting(c, apiKey, nil) {
+	ctx, err := h.gatewayService.WithCodexModelsGroupRouting(c, apiKey.Group)
+	if !h.applyCodexGroupRouting(c, apiKey, ctx, err) {
 		return
 	}
 	routingGroup := service.OpenAIRoutingGroup(c.Request.Context(), apiKey.Group)

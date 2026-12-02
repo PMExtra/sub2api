@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -13,6 +14,10 @@ import (
 
 func (h *OpenAIGatewayHandler) prepareCodexGroupRouting(c *gin.Context, apiKey *service.APIKey, body []byte) bool {
 	ctx, err := h.gatewayService.WithCodexGroupRouting(c, apiKey.Group, body)
+	return h.applyCodexGroupRouting(c, apiKey, ctx, err)
+}
+
+func (h *OpenAIGatewayHandler) applyCodexGroupRouting(c *gin.Context, apiKey *service.APIKey, ctx context.Context, err error) bool {
 	if err == nil {
 		c.Request = c.Request.WithContext(ctx)
 		return true

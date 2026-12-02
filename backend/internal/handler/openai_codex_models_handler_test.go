@@ -116,6 +116,38 @@ func (u *codexModelsFailoverHTTPUpstream) calls() []int64 {
 	return append([]int64(nil), u.accountIDs...)
 }
 
+func TestCodexModelsOfficialClientDoesNotNeedSessionFingerprint(t *testing.T) {
+	handler, upstream, groupID := newCodexModelsFailoverTestHandlerWithAccountCount(http.StatusOK, 1, 1)
+	upstream.firstBody = `{"models":[{"slug":"gpt-5.6-sol"}]}`
+	group := &service.Group{ID: groupID, Platform: service.PlatformOpenAI, CodexOnly: true}
+
+	for _, tc := range []struct {
+		name, userAgent, originator string
+		status                      int
+	}{
+		{"CLI", "codex_cli_rs/0.166.0", "codex_cli_rs", http.StatusOK},
+		{"desktop", "Codex Desktop/0.166.0", "Codex Desktop", http.StatusOK},
+		{"third party", "curl/8.0", "", http.StatusForbidden},
+		{"unparseable official version", "codex_cli_rs/latest", "codex_cli_rs", http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(recorder)
+			c.Request = httptest.NewRequest(http.MethodGet, "/v1/models?client_version=0.166.0", nil)
+			c.Request.Header.Set("User-Agent", tc.userAgent)
+			c.Request.Header.Set("originator", tc.originator)
+			c.Set(string(middleware2.ContextKeyAPIKey), &service.APIKey{GroupID: &group.ID, Group: group})
+
+			handler.CodexModels(c)
+
+			require.Equal(t, tc.status, recorder.Code, recorder.Body.String())
+			if tc.status == http.StatusOK {
+				requireCompleteCodexModelsHandlerResponse(t, recorder, "gpt-5.6-sol")
+			}
+		})
+	}
+}
+
 func TestCodexModelsCanceledRequestDoesNotWriteResponse(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	recorder := httptest.NewRecorder()

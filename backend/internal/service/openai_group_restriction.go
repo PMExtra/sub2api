@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/gin-gonic/gin"
 )
 
@@ -53,6 +54,15 @@ func openAIResolvedFallbackGroup(ctx context.Context, groupID int64) *Group {
 // WithCodexGroupRouting resolves only group-level policy. Account-level client
 // restrictions remain unchanged and are checked by their existing forwarders.
 func (s *OpenAIGatewayService) WithCodexGroupRouting(c *gin.Context, group *Group, body []byte) (context.Context, error) {
+	return s.withCodexGroupRouting(c, group, body, false)
+}
+
+// WithCodexModelsGroupRouting applies group routing to the authenticated Codex catalog request.
+func (s *OpenAIGatewayService) WithCodexModelsGroupRouting(c *gin.Context, group *Group) (context.Context, error) {
+	return s.withCodexGroupRouting(c, group, nil, true)
+}
+
+func (s *OpenAIGatewayService) withCodexGroupRouting(c *gin.Context, group *Group, body []byte, modelCatalog bool) (context.Context, error) {
 	ctx := c.Request.Context()
 	if group == nil || group.Platform != PlatformOpenAI || !group.CodexOnly {
 		return ctx, nil
@@ -61,6 +71,12 @@ func (s *OpenAIGatewayService) WithCodexGroupRouting(c *gin.Context, group *Grou
 	clientPolicyAccount := &Account{Platform: PlatformOpenAI, Type: AccountTypeOAuth, Extra: map[string]any{"codex_cli_only": true}}
 	result := s.detectCodexClientRestriction(c, clientPolicyAccount, body)
 	if result.Matched {
+		return ctx, nil
+	}
+	// Official catalog refreshes send identity headers without generation session fingerprints.
+	// The detector has already applied deny rules and validated the official client version.
+	if modelCatalog && result.Reason == CodexClientRestrictionReasonMissingEngineFingerprint &&
+		(openai.IsCodexOfficialClientRequestStrict(c.GetHeader("User-Agent")) || openai.IsCodexOfficialClientOriginator(c.GetHeader("originator"))) {
 		return ctx, nil
 	}
 	sourceID := group.ID
