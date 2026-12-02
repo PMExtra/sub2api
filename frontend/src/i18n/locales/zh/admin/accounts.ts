@@ -99,6 +99,13 @@ export default {
       schedulableEnabled: '调度已开启',
       schedulableDisabled: '调度已关闭',
       failedToToggleSchedulable: '切换调度状态失败',
+      loadFactorQuick: {
+        decrease: '降低负载因子',
+        increase: '提高负载因子',
+        editHint: '点击编辑，留空或输入 0 恢复自动计算',
+        invalid: '请输入 1–10000 的整数，或留空、输入 0 恢复自动计算',
+        failed: '更新负载因子失败'
+      },
       priorityQuick: {
         raise: '提高优先级（数值 -1）',
         lower: '降低优先级（数值 +1）',
