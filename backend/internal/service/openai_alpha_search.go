@@ -387,6 +387,21 @@ func (s *OpenAIGatewayService) buildOpenAIAlphaSearchRequest(ctx context.Context
 		}
 	}
 
+	// API Key 上游是 OpenAI 兼容端点（常为另一层中转）：与 /responses 透传使用同一份
+	// 安全白名单原样转发客户端请求头，不挑选、不补默认值。
+	if account.Type == AccountTypeAPIKey && c != nil && c.Request != nil {
+		allowTimeoutHeaders := s.isOpenAIPassthroughTimeoutHeadersAllowed()
+		for key, values := range c.Request.Header {
+			if !isOpenAIPassthroughAllowedRequestHeader(strings.ToLower(strings.TrimSpace(key)), allowTimeoutHeaders) {
+				continue
+			}
+			for _, value := range values {
+				req.Header.Add(key, value)
+			}
+		}
+	}
+
+	// alpha/search 是 unary JSON 协议，Content-Type / Accept 对所有账号固定。
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 
@@ -422,10 +437,23 @@ func (s *OpenAIGatewayService) buildOpenAIAlphaSearchRequest(ctx context.Context
 			req.Header.Set("User-Agent", canonical.userAgent)
 		}
 		enforceCodexIdentityHeadersWithUA(req.Header, s.codexIdentityOverrideUA(account))
+	} else if account.Type == AccountTypeAPIKey {
+		// 客户端 UA 已随白名单转发；与 /responses 的 API Key 路径一致，
+		// 账号自定义 UA 覆盖客户端 UA，全局 gateway.force_codex_cli 再覆盖二者。
+		if customUA := account.GetOpenAIUserAgent(); customUA != "" {
+			req.Header.Set("User-Agent", customUA)
+		}
+		if s.cfg != nil && s.cfg.Gateway.ForceCodexCLI {
+			req.Header.Set("User-Agent", CodexCanonicalUserAgent())
+		}
 	}
 
 	account.ApplyHeaderOverrides(req.Context(), req.Header)
-	stripOpenAIAlphaSearchResponsesHeaders(req.Header)
+	// API Key 账号原样转发，不剥离：剥离只用于保护 ChatGPT 认证路径，
+	// 最终连接 ChatGPT 的那一层（OAuth / PAT）会自行执行。
+	if account.Type != AccountTypeAPIKey {
+		stripOpenAIAlphaSearchResponsesHeaders(req.Header)
+	}
 	return req, nil
 }
 
