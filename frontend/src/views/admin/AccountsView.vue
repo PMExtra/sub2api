@@ -753,12 +753,13 @@ const HIDDEN_COLUMNS_VERSION_KEY = 'account-hidden-columns-version'
 const HIDDEN_COLUMNS_SCHEDULER_SCORE_VERSION = 'scheduler-score-hidden-by-default'
 const HIDDEN_COLUMNS_CURRENT_VERSION = 'load-factor-hidden-by-default'
 
-// Fixed merge groups (fields in display order). Fields after the first in a group may be
+// Fixed merge groups (in standalone column order). Fields after the first in a group may be
 // merged into the previous field's column; merging is off by default.
 const ACCOUNT_MERGE_GROUPS: string[][] = [
   ['name', 'id'],
   ['capacity', 'status', 'schedulable'],
-  ['priority', 'load_factor']
+  ['priority', 'load_factor'],
+  ['last_used_at', 'expires_at', 'created_at']
 ]
 const ACCOUNT_MERGE_PREDECESSOR: Record<string, string> = Object.fromEntries(
   ACCOUNT_MERGE_GROUPS.flatMap(group => group.slice(1).map((key, i) => [key, group[i]]))
@@ -2008,8 +2009,8 @@ const allColumns = computed(() => {
     { key: 'rate_multiplier', label: t('admin.accounts.columns.billingRateMultiplier'), sortable: true },
     { key: 'upstream_billing_rate', label: t('admin.accounts.columns.upstreamBillingRate'), sortable: true },
     { key: 'last_used_at', label: t('admin.accounts.columns.lastUsed'), sortable: true },
-    { key: 'created_at', label: t('admin.accounts.columns.createdAt'), sortable: true },
     { key: 'expires_at', label: t('admin.accounts.columns.expiresAt'), sortable: true },
+    { key: 'created_at', label: t('admin.accounts.columns.createdAt'), sortable: true },
     { key: 'notes', label: t('admin.accounts.columns.notes'), sortable: false },
     { key: 'actions', label: t('admin.accounts.columns.actions'), sortable: false }
   )
@@ -2041,7 +2042,8 @@ const cols = computed<Column[]>(() => {
       mergedColumns.has(col.key) &&
       lastParts[lastParts.length - 1]?.key === previousField
     ) {
-      const parts = [...lastParts, col]
+      // The ID merge preference lives on the ID column, but the merged cell shows ID first.
+      const parts = col.key === 'id' ? [col, ...lastParts] : [...lastParts, col]
       result[result.length - 1] = {
         key: parts.map(part => part.key).join('+'),
         label: parts.map(part => part.label).join(' · '),
