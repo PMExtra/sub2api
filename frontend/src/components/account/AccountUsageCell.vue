@@ -813,6 +813,7 @@ import {
   isMultiProtocolApiKeyPlatform
 } from './credentialsBuilder'
 import OpenCodeGoUsageCell from './OpenCodeGoUsageCell.vue'
+import { hideUnavailableFiveHourWindow } from '@/utils/usageWindowDisplay'
 
 // Module-level cache shared across all AccountUsageCell instances
 const _usageCache = new Map<number, { data: AccountUsageInfo; ts: number; refreshKey: string }>()
@@ -950,7 +951,7 @@ const hasOpenAIUsageFallback = computed(() => {
 const showOpenAIFiveHourWindow = computed(() => {
   const fiveHour = usageInfo.value?.five_hour
   if (!fiveHour) return false
-  if (!fiveHour.utilization_unknown) return true
+  if (!fiveHour.utilization_unknown || !hideUnavailableFiveHourWindow.value) return true
   const sevenDay = usageInfo.value?.seven_day
   return !(sevenDay && !sevenDay.utilization_unknown)
 })
