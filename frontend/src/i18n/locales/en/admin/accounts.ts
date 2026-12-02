@@ -101,6 +101,13 @@ export default {
       schedulableEnabled: 'Scheduling enabled',
       schedulableDisabled: 'Scheduling disabled',
       failedToToggleSchedulable: 'Failed to toggle scheduling status',
+      loadFactorQuick: {
+        decrease: 'Decrease load factor',
+        increase: 'Increase load factor',
+        editHint: 'Click to edit. Leave blank or enter 0 to use the automatic value',
+        invalid: 'Enter an integer from 1 to 10000, or leave blank or enter 0 to use the automatic value',
+        failed: 'Failed to update load factor'
+      },
       priorityQuick: {
         raise: 'Raise priority (value -1)',
         lower: 'Lower priority (value +1)',

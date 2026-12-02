@@ -2,15 +2,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
 import AccountsView from '../AccountsView.vue'
+import type { Account } from '@/types'
 
-const { listAccounts } = vi.hoisted(() => ({
-  listAccounts: vi.fn()
+const { listAccounts, updateAccount } = vi.hoisted(() => ({
+  listAccounts: vi.fn(),
+  updateAccount: vi.fn()
 }))
 
 vi.mock('@/api/admin', () => ({
   adminAPI: {
     accounts: {
       list: listAccounts,
+      update: updateAccount,
       listWithEtag: vi.fn(),
       getBatchTodayStats: vi.fn().mockResolvedValue({ stats: {} }),
       getUpstreamBillingProbeSettings: vi.fn().mockResolvedValue({ enabled: true, interval_minutes: 30 }),
@@ -20,7 +23,8 @@ vi.mock('@/api/admin', () => ({
       toggleSchedulable: vi.fn()
     },
     proxies: { getAllWithCount: vi.fn().mockResolvedValue([]) },
-    groups: { getAll: vi.fn().mockResolvedValue([]) }
+    groups: { getAll: vi.fn().mockResolvedValue([]) },
+    settings: { getSettings: vi.fn().mockResolvedValue({}) }
   }
 }))
 
@@ -52,7 +56,7 @@ const DataTableStub = {
   `
 }
 
-function mountView() {
+function mountView(useRealTable = false) {
   return mount(AccountsView, {
     global: {
       stubs: {
@@ -60,7 +64,7 @@ function mountView() {
         TablePageLayout: {
           template: '<div><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
         },
-        DataTable: DataTableStub,
+        DataTable: useRealTable ? false : DataTableStub,
         AccountTableActions: { template: '<div><slot name="after" /></div>' },
         AccountTableFilters: true,
         AccountBulkActionsBar: true,
@@ -105,6 +109,7 @@ const hideColumns = (keys: string[]) => {
 describe('admin AccountsView merged columns', () => {
   beforeEach(() => {
     localStorage.clear()
+    updateAccount.mockReset()
     listAccounts.mockReset().mockResolvedValue({
       items: [],
       total: 0,
@@ -197,5 +202,55 @@ describe('admin AccountsView merged columns', () => {
     await flushPromises()
 
     expect(columnKeys(wrapper).some((key) => key.includes('+'))).toBe(false)
+  })
+
+  it.each([false, true])('edits both fields in sequence with merged columns set to %s', async (merged) => {
+    hideColumns([])
+    if (merged) localStorage.setItem('account-merged-columns', JSON.stringify(['load_factor']))
+    const account = {
+      id: 7, name: 'Test account', platform: 'anthropic', type: 'oauth',
+      priority: 3, concurrency: 8, status: 'active', last_used_at: '2026-01-01T00:00:00Z'
+    } as Account
+    listAccounts.mockResolvedValue({ items: [account], total: 1, page: 1, page_size: 20, pages: 1 })
+
+    let finishPriorityUpdate!: (account: Account) => void
+    updateAccount.mockImplementationOnce(() => new Promise<Account>((resolve) => { finishPriorityUpdate = resolve }))
+    updateAccount.mockResolvedValueOnce({ ...account, priority: 4, load_factor: 12 })
+
+    const wrapper = mountView(true)
+    await flushPromises()
+    const priority = wrapper.get('[data-testid="account-priority-value"]')
+    const loadFactor = wrapper.get('[data-testid="account-load-factor-value"]')
+    expect(priority.element.closest('td') === loadFactor.element.closest('td')).toBe(merged)
+    expect(loadFactor.text()).toBe('8')
+
+    await priority.trigger('click')
+    const priorityInput = wrapper.get('[data-testid="account-priority-input"]')
+    await priorityInput.setValue('4')
+    await priorityInput.trigger('keydown', { key: 'Enter' })
+    await loadFactor.trigger('click')
+    const loadFactorInput = wrapper.get('[data-testid="account-load-factor-input"]')
+    await loadFactorInput.setValue('12')
+    await loadFactorInput.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(updateAccount.mock.calls).toEqual([[7, { priority: 4 }]])
+
+    finishPriorityUpdate({ ...account, priority: 4 })
+    await flushPromises()
+    expect(updateAccount.mock.calls).toEqual([[7, { priority: 4 }], [7, { load_factor: 12 }]])
+    expect(wrapper.get('[data-testid="account-priority-value"]').text()).toBe('4')
+    expect(wrapper.get('[data-testid="account-load-factor-value"]').text()).toBe('12')
+
+    updateAccount.mockResolvedValueOnce({ ...account, priority: 4 })
+    await wrapper.get('[data-testid="account-load-factor-value"]').trigger('click')
+    const clearInput = wrapper.get('[data-testid="account-load-factor-input"]')
+    await clearInput.setValue('')
+    await clearInput.trigger('blur')
+    await flushPromises()
+
+    expect(updateAccount).toHaveBeenLastCalledWith(7, { load_factor: 0 })
+    expect(wrapper.get('[data-testid="account-load-factor-value"]').text()).toBe('8')
+    expect(wrapper.get('[data-testid="account-load-factor-value"]').classes()).toContain('text-gray-400')
+    wrapper.unmount()
   })
 })
