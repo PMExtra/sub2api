@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
 import AccountsView from '../AccountsView.vue'
+import { AccountTodayStatsCell, AccountUsageCell } from '@/components/account'
 
 const {
   listAccounts,
@@ -74,9 +75,14 @@ const DataTableStub = {
         <div v-if="column.key === 'upstream_billing_rate'" data-test="upstream-billing-header">
           <slot :name="'header-' + column.key" :column="column" />
         </div>
+        <div v-if="column.key === 'today_stats'" data-test="stats-header">
+          <slot :name="'header-' + column.key" :column="column" />
+        </div>
       </template>
       <div v-for="row in data" :key="row.id" data-test="account-rate">
         <slot name="cell-rate_multiplier" :row="row" />
+        <slot name="cell-today_stats" :row="row" />
+        <slot name="cell-usage" :row="row" />
       </div>
     </div>
   `
@@ -180,6 +186,40 @@ describe('admin AccountsView usage windows hint', () => {
     const hint = wrapper.find('[data-test="usage-windows-hint"]')
     expect(hint.exists()).toBe(true)
     expect(hint.text()).toBe('admin.accounts.usageWindowsHint')
+  })
+
+  it('switches the account stats column between days while usage windows keep today’s stats', async () => {
+    localStorage.setItem('account-hidden-columns', '[]')
+    listAccounts.mockResolvedValueOnce({
+      items: [{ id: 7, platform: 'gemini', type: 'apikey' }],
+      total: 1, page: 1, page_size: 20, pages: 1
+    })
+    const today = { requests: 2, tokens: 20, cost: 1 }
+    const yesterday = { requests: 3, tokens: 30, cost: 2 }
+    getBatchTodayStats.mockImplementation(async (_ids, day) => ({
+      stats: { 7: day === 'yesterday' ? yesterday : today }
+    }))
+    const wrapper = mountView()
+    await flushPromises()
+
+    const header = wrapper.get('[data-test="stats-header"]')
+    const statsCell = wrapper.getComponent(AccountTodayStatsCell)
+    const usageCell = wrapper.getComponent(AccountUsageCell)
+    expect(header.text()).toBe('admin.accounts.columns.todayStats')
+    expect(statsCell.props('stats')).toEqual(today)
+
+    await header.get('button').trigger('click')
+    await flushPromises()
+    expect(getBatchTodayStats).toHaveBeenLastCalledWith([7], 'yesterday')
+    expect(header.text()).toBe('admin.accounts.columns.yesterdayStats')
+    expect(statsCell.props('stats')).toEqual(yesterday)
+    expect(usageCell.props('todayStats')).toEqual(today)
+
+    await header.get('button').trigger('click')
+    await flushPromises()
+    expect(header.text()).toBe('admin.accounts.columns.todayStats')
+    expect(statsCell.props('stats')).toEqual(today)
+    wrapper.unmount()
   })
 
   it('keeps Ollama Cloud in the single usage column and ignores legacy column preferences', async () => {
