@@ -22,7 +22,8 @@
                 <button
                   @click="
                     showAutoRefreshDropdown = !showAutoRefreshDropdown;
-                    showAccountToolsDropdown = false
+                    showAccountToolsDropdown = false;
+                    columnsPanelRef?.close()
                   "
                   class="btn btn-secondary px-2 md:px-3"
                   :title="t('admin.accounts.autoRefresh')"
@@ -61,6 +62,31 @@
                   </div>
                 </div>
               </div>
+
+              <AccountColumnsPanel
+                ref="columnsPanelRef"
+                :items="columnPanelItems"
+                :hidden-keys="hiddenColumns"
+                :merged-keys="mergedColumns"
+                :merge-targets="columnLayout.mergeTargets"
+                :preview="columnPreview"
+                @toggle="toggleColumn"
+                @toggle-merge="toggleColumnMerge"
+                @reset="resetColumnLayout"
+                @update:open="(open: boolean) => { columnsPanelOpen = open; if (open) { showAccountToolsDropdown = false; showAutoRefreshDropdown = false } }"
+              >
+                <template #options>
+                  <label class="flex cursor-pointer items-center gap-2 py-1.5 text-sm text-gray-700 dark:text-gray-200">
+                    <input
+                      v-model="hideUnavailableFiveHourWindow"
+                      type="checkbox"
+                      data-test="toggle-hide-unavailable-5h"
+                      class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500 dark:border-dark-600 dark:bg-dark-800"
+                    />
+                    <span>{{ t('admin.accounts.hideUnavailable5hWindow') }}</span>
+                  </label>
+                </template>
+              </AccountColumnsPanel>
 
               <!-- More Tools Dropdown -->
               <div class="relative" ref="accountToolsDropdownRef">
@@ -134,62 +160,6 @@
                         <span class="flex-1 text-left">{{ t('admin.tlsFingerprintProfiles.title') }}</span>
                       </button>
 
-                      <div class="my-2 border-t border-gray-100 dark:border-dark-700"></div>
-                      <div class="px-2 py-2">
-                        <div class="text-xs font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500">
-                          {{ t('admin.accounts.displayOptions') }}
-                        </div>
-                      </div>
-                      <button
-                        data-test="toggle-hide-unavailable-5h"
-                        :aria-pressed="hideUnavailableFiveHourWindow"
-                        @click="hideUnavailableFiveHourWindow = !hideUnavailableFiveHourWindow"
-                        class="flex w-full items-center justify-between rounded-md px-3 py-2 text-sm text-gray-700 transition-colors hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-dark-700"
-                      >
-                        <span class="truncate">{{ t('admin.accounts.hideUnavailable5hWindow') }}</span>
-                        <Icon v-if="hideUnavailableFiveHourWindow" name="check" size="sm" class="text-primary-500" />
-                      </button>
-
-                      <div class="my-2 border-t border-gray-100 dark:border-dark-700"></div>
-                      <div class="px-2 py-2">
-                        <div class="flex items-center justify-between gap-3">
-                          <span class="text-xs font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500">
-                            {{ t('admin.accounts.viewColumns') }}
-                          </span>
-                          <Icon name="grid" size="sm" class="text-gray-400" />
-                        </div>
-                      </div>
-                      <div class="grid grid-cols-1 gap-1">
-                        <div
-                          v-for="col in toggleableColumns"
-                          :key="col.key"
-                          class="flex items-center gap-1"
-                        >
-                          <button
-                            @click="toggleColumn(col.key)"
-                            class="flex min-w-0 flex-1 items-center justify-between rounded-md px-3 py-2 text-sm text-gray-700 transition-colors hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-dark-700"
-                          >
-                            <span class="truncate">{{ col.label }}</span>
-                            <Icon v-if="isColumnVisible(col.key)" name="check" size="sm" class="text-primary-500" />
-                          </button>
-                          <button
-                            v-if="isColumnMergeable(col.key)"
-                            type="button"
-                            :data-merge-key="col.key"
-                            :aria-pressed="isColumnMerged(col.key)"
-                            :title="t('admin.accounts.mergeColumnHint', { name: columnLabelOf(ACCOUNT_MERGE_PREDECESSOR[col.key]) })"
-                            @click="toggleColumnMerge(col.key)"
-                            :class="[
-                              'shrink-0 rounded-md px-2 py-1 text-xs font-medium transition-colors',
-                              isColumnMerged(col.key)
-                                ? 'bg-primary-50 text-primary-600 hover:bg-primary-100 dark:bg-primary-900/30 dark:text-primary-300'
-                                : 'text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:text-gray-500 dark:hover:bg-dark-700 dark:hover:text-gray-300'
-                            ]"
-                          >
-                            {{ t('admin.accounts.mergeColumn') }}
-                          </button>
-                        </div>
-                      </div>
                     </div>
                   </div>
                 </Teleport>
@@ -231,6 +201,7 @@
         <DataTable
           ref="dataTableRef"
           :columns="cols"
+          :sticky-leading-columns="stickyLeadingColumns"
           :data="accounts"
           :loading="loading && accounts.length === 0"
           row-key="id"
@@ -413,13 +384,8 @@
               </span>
             </span>
           </template>
-          <template #header-upstream_billing_rate="{ column }">
-            <div class="flex items-center gap-1">
-              <span>{{ column.label }}</span>
-              <span @click.stop>
-                <HelpTooltip :content="t('admin.accounts.upstreamBilling.trustWarning')" width-class="w-80" />
-              </span>
-            </div>
+          <template #header-extra-upstream_billing_rate>
+            <HelpTooltip :content="t('admin.accounts.upstreamBilling.trustWarning')" width-class="w-80" />
           </template>
           <template #cell-upstream_billing_rate="{ row }">
             <UpstreamBillingRateCell
@@ -574,6 +540,8 @@ import Pagination from '@/components/common/Pagination.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import { CreateAccountModal, EditAccountModal, BulkEditAccountModal, SyncFromCrsModal, TempUnschedStatusModal } from '@/components/account'
 import AccountTableActions from '@/components/admin/account/AccountTableActions.vue'
+import AccountColumnsPanel, { type AccountColumnsPanelItem } from '@/components/admin/account/AccountColumnsPanel.vue'
+import { buildMergedColumnLayout } from '@/utils/accountColumnLayout'
 import AccountTableFilters from '@/components/admin/account/AccountTableFilters.vue'
 import AccountBulkActionsBar from '@/components/admin/account/AccountBulkActionsBar.vue'
 import AccountActionMenu from '@/components/admin/account/AccountActionMenu.vue'
@@ -753,19 +721,23 @@ const HIDDEN_COLUMNS_VERSION_KEY = 'account-hidden-columns-version'
 const HIDDEN_COLUMNS_SCHEDULER_SCORE_VERSION = 'scheduler-score-hidden-by-default'
 const HIDDEN_COLUMNS_CURRENT_VERSION = 'load-factor-hidden-by-default'
 
-// Fixed merge groups (in standalone column order). Fields after the first in a group may be
-// merged into the previous field's column; merging is off by default.
+// Fixed merge groups (in standalone column order). Any field after the first in a group may be
+// merged into the column on its left, i.e. the nearest visible earlier field of the same group;
+// merging is off by default.
 const ACCOUNT_MERGE_GROUPS: string[][] = [
-  ['name', 'id'],
+  ['id', 'name'],
   ['capacity', 'status', 'schedulable'],
   ['priority', 'load_factor'],
   ['last_used_at', 'expires_at', 'created_at']
 ]
-const ACCOUNT_MERGE_PREDECESSOR: Record<string, string> = Object.fromEntries(
-  ACCOUNT_MERGE_GROUPS.flatMap(group => group.slice(1).map((key, i) => [key, group[i]]))
+const ACCOUNT_MERGE_GROUP_OF: Record<string, number> = Object.fromEntries(
+  ACCOUNT_MERGE_GROUPS.flatMap((group, index) => group.map(key => [key, index]))
 )
+const ACCOUNT_MERGEABLE_KEYS = new Set(ACCOUNT_MERGE_GROUPS.flatMap(group => group.slice(1)))
 const MERGED_COLUMNS_KEY = 'account-merged-columns'
 const mergedColumns = reactive<Set<string>>(new Set())
+const columnsPanelOpen = ref(false)
+const columnsPanelRef = ref<{ close: () => void } | null>(null)
 
 // Account filter settings
 const ACCOUNT_FILTER_STORAGE_KEY = 'account-filter-values'
@@ -1140,7 +1112,9 @@ const loadSavedMergedColumns = () => {
     const parsed = JSON.parse(saved)
     if (!Array.isArray(parsed)) return
     parsed.forEach(key => {
-      if (typeof key === 'string' && ACCOUNT_MERGE_PREDECESSOR[key]) mergedColumns.add(key)
+      // ID used to merge into Name; Name now merges into ID with the same result.
+      const migrated = key === 'id' ? 'name' : key
+      if (typeof migrated === 'string' && ACCOUNT_MERGEABLE_KEYS.has(migrated)) mergedColumns.add(migrated)
     })
   } catch (e) {
     console.error('Failed to load merged columns:', e)
@@ -1155,10 +1129,8 @@ const saveMergedColumnsToStorage = () => {
   }
 }
 
-const isColumnMergeable = (key: string) => key in ACCOUNT_MERGE_PREDECESSOR
-const isColumnMerged = (key: string) => mergedColumns.has(key)
 const toggleColumnMerge = (key: string) => {
-  if (!isColumnMergeable(key)) return
+  if (!ACCOUNT_MERGEABLE_KEYS.has(key)) return
   if (mergedColumns.has(key)) {
     mergedColumns.delete(key)
   } else {
@@ -1435,6 +1407,7 @@ const refreshUpstreamBillingRates = async (force = false) => {
     isAnyModalOpen.value ||
     menu.show ||
     showAccountToolsDropdown.value ||
+    columnsPanelOpen.value ||
     showAutoRefreshDropdown.value ||
     (typeof document !== 'undefined' && document.hidden)
   )) return
@@ -1718,6 +1691,7 @@ const updateAccountToolsDropdownPosition = () => {
 const toggleAccountToolsDropdown = () => {
   const nextVisible = !showAccountToolsDropdown.value
   showAutoRefreshDropdown.value = false
+  columnsPanelRef.value?.close()
   if (nextVisible) updateAccountToolsDropdownPosition()
   showAccountToolsDropdown.value = nextVisible
 }
@@ -1760,7 +1734,7 @@ const { pause: pauseAutoRefresh, resume: resumeAutoRefresh } = useIntervalFn(
     if (document.hidden) return
     if (loading.value || autoRefreshFetching.value) return
     if (isAnyModalOpen.value) return
-    if (menu.show || showAccountToolsDropdown.value || showAutoRefreshDropdown.value) return
+    if (menu.show || showAccountToolsDropdown.value || columnsPanelOpen.value || showAutoRefreshDropdown.value) return
     if (inAutoRefreshSilentWindow()) {
       autoRefreshCountdown.value = Math.max(
         0,
@@ -1987,10 +1961,10 @@ function getAntigravityTierClass(row: any): string {
 
 // All available columns
 const allColumns = computed(() => {
-  const c = [
+  const c: Column[] = [
     { key: 'select', label: '', sortable: false },
-    { key: 'name', label: t('admin.accounts.columns.name'), sortable: true },
     { key: 'id', label: t('admin.accounts.columns.id'), sortable: true },
+    { key: 'name', label: t('admin.accounts.columns.name'), sortable: true },
     { key: 'platform_type', label: t('admin.accounts.columns.platformType'), sortable: false },
     { key: 'capacity', label: t('admin.accounts.columns.capacity'), sortable: false },
     { key: 'status', label: t('admin.accounts.columns.status'), sortable: true },
@@ -2003,59 +1977,56 @@ const allColumns = computed(() => {
   c.push({ key: 'usage', label: t('admin.accounts.columns.usageWindows'), sortable: false })
   c.push(
     { key: 'proxy', label: t('admin.accounts.columns.proxy'), sortable: false },
-    { key: 'priority', label: t('admin.accounts.columns.priority'), sortable: true },
-    { key: 'load_factor', label: t('admin.accounts.columns.loadFactor'), sortable: false },
+    { key: 'priority', label: t('admin.accounts.columns.priority'), sortable: true, mergedIcon: 'flag' },
+    { key: 'load_factor', label: t('admin.accounts.columns.loadFactor'), sortable: false, mergedIcon: 'scale' },
     { key: 'scheduler_score', label: t('admin.accounts.columns.schedulerScore'), sortable: false },
-    { key: 'rate_multiplier', label: t('admin.accounts.columns.billingRateMultiplier'), sortable: true },
-    { key: 'upstream_billing_rate', label: t('admin.accounts.columns.upstreamBillingRate'), sortable: true },
-    { key: 'last_used_at', label: t('admin.accounts.columns.lastUsed'), sortable: true },
-    { key: 'expires_at', label: t('admin.accounts.columns.expiresAt'), sortable: true },
-    { key: 'created_at', label: t('admin.accounts.columns.createdAt'), sortable: true },
+    { key: 'rate_multiplier', label: t('admin.accounts.columns.billingRateMultiplier'), sortable: true, sortFirstOrder: 'desc' as const },
+    { key: 'upstream_billing_rate', label: t('admin.accounts.columns.upstreamBillingRate'), sortable: true, sortFirstOrder: 'desc' as const },
+    { key: 'last_used_at', label: t('admin.accounts.columns.lastUsed'), sortable: true, sortFirstOrder: 'desc' as const, mergedIcon: 'clock' },
+    { key: 'expires_at', label: t('admin.accounts.columns.expiresAt'), sortable: true, mergedIcon: 'hourglass' },
+    { key: 'created_at', label: t('admin.accounts.columns.createdAt'), sortable: true, sortFirstOrder: 'desc' as const, mergedIcon: 'calendar' },
     { key: 'notes', label: t('admin.accounts.columns.notes'), sortable: false },
     { key: 'actions', label: t('admin.accounts.columns.actions'), sortable: false }
   )
   return c
 })
 
-const columnLabelOf = (key: string) => allColumns.value.find(col => col.key === key)?.label ?? key
-
-// Columns that can be toggled (exclude select, name, and actions)
-const toggleableColumns = computed(() =>
-  allColumns.value.filter(col => col.key !== 'select' && col.key !== 'name' && col.key !== 'actions')
+// Columns listed in the columns panel, in table order. Name is always shown.
+const columnPanelItems = computed<AccountColumnsPanelItem[]>(() =>
+  allColumns.value
+    .filter(col => col.key !== 'select' && col.key !== 'actions')
+    .map(col => ({
+      key: col.key,
+      label: col.label,
+      locked: col.key === 'name',
+      note: col.key === 'scheduler_score' ? t('admin.accounts.columnsPanel.schedulerScoreCost') : undefined
+    }))
 )
 
-// Filtered columns based on visibility, with merged fields folded into their predecessor's column.
-// A merged field joins the column holding the field right before it in its merge group; when that
-// field is hidden the merged field simply starts its own column (fields in a group are peers).
-const cols = computed<Column[]>(() => {
-  const visible = allColumns.value.filter(col =>
-    col.key === 'select' || col.key === 'name' || col.key === 'actions' || !hiddenColumns.has(col.key)
+// Visible columns, with merged fields folded into the column on their left.
+const columnLayout = computed(() =>
+  buildMergedColumnLayout(
+    allColumns.value.filter(col =>
+      col.key === 'select' || col.key === 'name' || col.key === 'actions' || !hiddenColumns.has(col.key)
+    ),
+    mergedColumns,
+    ACCOUNT_MERGE_GROUP_OF
   )
-  const result: Column[] = []
-  const partsOf = (col: Column) => col.parts ?? [col]
-  for (const col of visible) {
-    const previousField = ACCOUNT_MERGE_PREDECESSOR[col.key]
-    const last = result[result.length - 1]
-    const lastParts = last ? partsOf(last) : []
-    if (
-      previousField &&
-      mergedColumns.has(col.key) &&
-      lastParts[lastParts.length - 1]?.key === previousField
-    ) {
-      // The ID merge preference lives on the ID column, but the merged cell shows ID first.
-      const parts = col.key === 'id' ? [col, ...lastParts] : [...lastParts, col]
-      result[result.length - 1] = {
-        key: parts.map(part => part.key).join('+'),
-        label: parts.map(part => part.label).join(' · '),
-        sortable: false,
-        parts
-      }
-      continue
-    }
-    result.push(col)
+)
+const cols = computed<Column[]>(() => columnLayout.value.columns)
+const columnPreview = computed(() => cols.value.filter(col => col.key !== 'select' && col.key !== 'actions'))
+// Keep Name pinned when an unmerged ID column sits in front of it.
+const stickyLeadingColumns = computed(() => (cols.value[1]?.key === 'id' && cols.value[2]?.key === 'name' ? 2 : 1))
+
+const resetColumnLayout = () => {
+  const defaults = new Set(DEFAULT_HIDDEN_COLUMNS)
+  for (const item of columnPanelItems.value) {
+    if (item.locked) continue
+    if (hiddenColumns.has(item.key) !== defaults.has(item.key)) toggleColumn(item.key)
   }
-  return result
-})
+  mergedColumns.clear()
+  saveMergedColumnsToStorage()
+}
 
 const accountDetailLoading = new Set<number>()
 const loadAccountDetails = async (account: Pick<AccountListItem, 'id'>): Promise<Account | null> => {
