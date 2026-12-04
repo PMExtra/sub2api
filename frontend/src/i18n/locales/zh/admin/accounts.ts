@@ -23,6 +23,10 @@ export default {
       viewColumns: '列显示',
       displayOptions: '显示选项',
       showConsumptionPace: '用量窗口显示消耗速率',
+      hideUnavailable5hWindow: '自动隐藏不可用的 5h 窗口',
+      mergeColumn: '合并',
+      mergeColumnHint: '与「{name}」合并为一列显示',
+      loadFactorDefaultHint: '未设置负载因子，按并发数计算',
       selectedCount: '已选 {count}',
       dataExportConfirmMessage: '导出的数据包含账号与代理的敏感信息，请妥善保存。',
       dataExportConfirm: '确认导出',
@@ -96,6 +100,13 @@ export default {
       schedulableEnabled: '调度已开启',
       schedulableDisabled: '调度已关闭',
       failedToToggleSchedulable: '切换调度状态失败',
+      loadFactorQuick: {
+        decrease: '降低负载因子',
+        increase: '提高负载因子',
+        editHint: '点击编辑，留空或输入 0 恢复自动计算',
+        invalid: '请输入 1–10000 的整数，或留空、输入 0 恢复自动计算',
+        failed: '更新负载因子失败'
+      },
       priorityQuick: {
         raise: '提高优先级（数值 -1）',
         lower: '降低优先级（数值 +1）',
@@ -112,6 +123,7 @@ export default {
         capacity: '容量',
         notes: '备注',
         priority: '优先级',
+        loadFactor: '负载因子',
         billingRateMultiplier: '账号倍率',
         upstreamBillingRate: '上游声明倍率',
         weight: '权重',

@@ -23,6 +23,10 @@ export default {
       viewColumns: 'Columns',
       displayOptions: 'Display',
       showConsumptionPace: 'Show consumption pace in usage windows',
+      hideUnavailable5hWindow: 'Auto-hide unavailable 5h window',
+      mergeColumn: 'Merge',
+      mergeColumnHint: 'Show in the same column as "{name}"',
+      loadFactorDefaultHint: 'Load factor not set; concurrency is used',
       selectedCount: '{count} selected',
       dataExportConfirmMessage: 'The exported data contains sensitive account and proxy information. Store it securely.',
       dataExportConfirm: 'Confirm Export',
@@ -98,6 +102,13 @@ export default {
       schedulableEnabled: 'Scheduling enabled',
       schedulableDisabled: 'Scheduling disabled',
       failedToToggleSchedulable: 'Failed to toggle scheduling status',
+      loadFactorQuick: {
+        decrease: 'Decrease load factor',
+        increase: 'Increase load factor',
+        editHint: 'Click to edit. Leave blank or enter 0 to use the automatic value',
+        invalid: 'Enter an integer from 1 to 10000, or leave blank or enter 0 to use the automatic value',
+        failed: 'Failed to update load factor'
+      },
       priorityQuick: {
         raise: 'Raise priority (value -1)',
         lower: 'Lower priority (value +1)',
@@ -267,6 +278,7 @@ export default {
         capacity: 'Capacity',
         notes: 'Notes',
         priority: 'Priority',
+        loadFactor: 'Load Factor',
         billingRateMultiplier: 'Billing Rate',
         upstreamBillingRate: 'Upstream Declared Rate',
         weight: 'Weight',

@@ -149,6 +149,15 @@
                         <span class="truncate">{{ t('admin.accounts.showConsumptionPace') }}</span>
                         <Icon v-if="consumptionPaceEnabled" name="check" size="sm" class="text-primary-500" />
                       </button>
+                      <button
+                        data-test="toggle-hide-unavailable-5h"
+                        :aria-pressed="hideUnavailableFiveHourWindow"
+                        @click="hideUnavailableFiveHourWindow = !hideUnavailableFiveHourWindow"
+                        class="flex w-full items-center justify-between rounded-md px-3 py-2 text-sm text-gray-700 transition-colors hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-dark-700"
+                      >
+                        <span class="truncate">{{ t('admin.accounts.hideUnavailable5hWindow') }}</span>
+                        <Icon v-if="hideUnavailableFiveHourWindow" name="check" size="sm" class="text-primary-500" />
+                      </button>
 
                       <div class="my-2 border-t border-gray-100 dark:border-dark-700"></div>
                       <div class="px-2 py-2">
@@ -160,15 +169,35 @@
                         </div>
                       </div>
                       <div class="grid grid-cols-1 gap-1">
-                        <button
+                        <div
                           v-for="col in toggleableColumns"
                           :key="col.key"
-                          @click="toggleColumn(col.key)"
-                          class="flex w-full items-center justify-between rounded-md px-3 py-2 text-sm text-gray-700 transition-colors hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-dark-700"
+                          class="flex items-center gap-1"
                         >
-                          <span class="truncate">{{ col.label }}</span>
-                          <Icon v-if="isColumnVisible(col.key)" name="check" size="sm" class="text-primary-500" />
-                        </button>
+                          <button
+                            @click="toggleColumn(col.key)"
+                            class="flex min-w-0 flex-1 items-center justify-between rounded-md px-3 py-2 text-sm text-gray-700 transition-colors hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-dark-700"
+                          >
+                            <span class="truncate">{{ col.label }}</span>
+                            <Icon v-if="isColumnVisible(col.key)" name="check" size="sm" class="text-primary-500" />
+                          </button>
+                          <button
+                            v-if="isColumnMergeable(col.key)"
+                            type="button"
+                            :data-merge-key="col.key"
+                            :aria-pressed="isColumnMerged(col.key)"
+                            :title="t('admin.accounts.mergeColumnHint', { name: columnLabelOf(ACCOUNT_MERGE_PREDECESSOR[col.key]) })"
+                            @click="toggleColumnMerge(col.key)"
+                            :class="[
+                              'shrink-0 rounded-md px-2 py-1 text-xs font-medium transition-colors',
+                              isColumnMerged(col.key)
+                                ? 'bg-primary-50 text-primary-600 hover:bg-primary-100 dark:bg-primary-900/30 dark:text-primary-300'
+                                : 'text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:text-gray-500 dark:hover:bg-dark-700 dark:hover:text-gray-300'
+                            ]"
+                          >
+                            {{ t('admin.accounts.mergeColumn') }}
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -344,6 +373,7 @@
               :stats="statsByDay[statsDay].byAccountId[String(row.id)] ?? null"
               :loading="statsByDay[statsDay].loading"
               :error="statsByDay[statsDay].error"
+              :show-user-cost="showUserCost"
             />
           </template>
           <template #cell-groups="{ row }">
@@ -358,6 +388,8 @@
           <template #cell-usage="{ row }">
             <AccountUsageCell
               :account="row"
+              :show-referrals="showOpenAIReferrals"
+              :show-user-cost="showUserCost"
               :today-stats="statsByDay.today.byAccountId[String(row.id)] ?? null"
               :today-stats-loading="statsByDay.today.loading"
               :manual-refresh-token="usageManualRefreshToken"
@@ -422,8 +454,19 @@
             />
           </template>
           <template #cell-priority="{ row }">
-            <AccountPriorityCell
+            <AccountSchedulingValueCell
               :account="row"
+              field="priority"
+              :save-account="saveAccountSchedulingValue"
+              @updated="handleAccountUpdated"
+              @error="(message: string) => appStore.showError(message)"
+            />
+          </template>
+          <template #cell-load_factor="{ row }">
+            <AccountSchedulingValueCell
+              :account="row"
+              field="load_factor"
+              :save-account="saveAccountSchedulingValue"
               @updated="handleAccountUpdated"
               @error="(message: string) => appStore.showError(message)"
             />
@@ -501,7 +544,7 @@
     <EditAccountModal :show="showEdit" :account="edAcc" :proxies="proxies" :groups="groups" @close="showEdit = false" @updated="handleAccountUpdated" />
     <ReAuthAccountModal :show="showReAuth" :account="reAuthAcc" @close="closeReAuthModal" @reauthorized="handleAccountUpdated" />
     <AccountTestModal :show="showTest" :account="testingAcc" @close="closeTestModal" />
-    <AccountStatsModal :show="showStats" :account="statsAcc" @close="closeStatsModal" />
+    <AccountStatsModal :show="showStats" :account="statsAcc" :show-user-cost="showUserCost" @close="closeStatsModal" />
     <ScheduledTestsPanel :show="showSchedulePanel" :account-id="scheduleAcc?.id ?? null" :model-options="scheduleModelOptions" @close="closeSchedulePanel" />
     <AccountActionMenu :show="menu.show" :account="menu.acc" :anchor-rect="menu.anchorRect" @close="menu.show = false" @test="handleTest" @stats="handleViewStats" @schedule="handleSchedule" @duplicate="handleDuplicateAccount" @reauth="handleReAuth" @refresh-token="handleRefresh" @recover-state="handleRecoverState" @reset-quota="handleResetQuota" @set-privacy="handleSetPrivacy" @create-spark-shadow="handleCreateSparkShadow" />
     <SyncFromCrsModal :show="showSync" @close="showSync = false" @synced="reload" />
@@ -548,6 +591,7 @@ import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import DataTable from '@/components/common/DataTable.vue'
+import type { Column } from '@/components/common/types'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
@@ -565,11 +609,12 @@ import type { SelectOption } from '@/components/common/Select.vue'
 import AccountStatusIndicator from '@/components/account/AccountStatusIndicator.vue'
 import AccountUsageCell from '@/components/account/AccountUsageCell.vue'
 import { consumptionPaceEnabled } from '@/utils/consumptionPace'
+import { hideUnavailableFiveHourWindow } from '@/utils/usageWindowDisplay'
 import AccountTodayStatsCell from '@/components/account/AccountTodayStatsCell.vue'
 import AccountGroupsCell from '@/components/account/AccountGroupsCell.vue'
 import AccountCapacityCell from '@/components/account/AccountCapacityCell.vue'
 import UpstreamBillingRateCell from '@/components/account/UpstreamBillingRateCell.vue'
-import AccountPriorityCell from '@/components/account/AccountPriorityCell.vue'
+import AccountSchedulingValueCell from '@/components/account/AccountSchedulingValueCell.vue'
 import PlatformTypeBadge from '@/components/common/PlatformTypeBadge.vue'
 import Icon from '@/components/icons/Icon.vue'
 import ErrorPassthroughRulesModal from '@/components/admin/ErrorPassthroughRulesModal.vue'
@@ -582,7 +627,7 @@ import { extractApiErrorMessage } from '@/utils/apiError'
 import { sanitizeUrl } from '@/utils/url'
 import { getFloatingPanelPosition } from '@/utils/floatingPanel'
 import { formatMultiplier } from '@/utils/formatters'
-import type { Account, AccountListItem, AccountPlatform, AccountSchedulerGroupScore, AccountType, AccountUsageInfo, Proxy as AccountProxy, AdminGroup, WindowStats, ClaudeModel, UpstreamBillingProbeSnapshot } from '@/types'
+import type { Account, AccountListItem, AccountPlatform, AccountSchedulerGroupScore, AccountType, AccountUsageInfo, Proxy as AccountProxy, AdminGroup, WindowStats, ClaudeModel, UpstreamBillingProbeSnapshot, UpdateAccountRequest } from '@/types'
 
 const { t } = useI18n()
 const appStore = useAppStore()
@@ -699,6 +744,8 @@ const exportingData = ref(false)
 const probingUpstreamBilling = reactive(new Set<number>())
 const syncingUpstreamGroup = reactive(new Set<number>())
 const upstreamBillingProbeGloballyEnabled = ref<boolean | undefined>(undefined)
+const showOpenAIReferrals = ref(false)
+const showUserCost = ref(false)
 const upstreamBillingNow = ref(Date.now())
 const upstreamBillingRateETag = ref<string | null>(null)
 const upstreamBillingRateRefreshing = ref(false)
@@ -723,11 +770,26 @@ const accountToolsDropdownStyle = computed(() => ({
   width: `${accountToolsDropdownPosition.width}px`
 }))
 const hiddenColumns = reactive<Set<string>>(new Set())
-const DEFAULT_HIDDEN_COLUMNS = ['today_stats', 'proxy', 'notes', 'scheduler_score', 'rate_multiplier']
+const DEFAULT_HIDDEN_COLUMNS = ['today_stats', 'proxy', 'notes', 'scheduler_score', 'rate_multiplier', 'load_factor']
 const HIDDEN_COLUMNS_KEY = 'account-hidden-columns'
 // One-time migration: hide scheduler score for existing admins too, because showing it opt-ins to heavy backend scoring.
 const HIDDEN_COLUMNS_VERSION_KEY = 'account-hidden-columns-version'
-const HIDDEN_COLUMNS_CURRENT_VERSION = 'scheduler-score-hidden-by-default'
+const HIDDEN_COLUMNS_SCHEDULER_SCORE_VERSION = 'scheduler-score-hidden-by-default'
+const HIDDEN_COLUMNS_CURRENT_VERSION = 'load-factor-hidden-by-default'
+
+// Fixed merge groups (in standalone column order). Fields after the first in a group may be
+// merged into the previous field's column; merging is off by default.
+const ACCOUNT_MERGE_GROUPS: string[][] = [
+  ['name', 'id'],
+  ['capacity', 'status', 'schedulable'],
+  ['priority', 'load_factor'],
+  ['last_used_at', 'expires_at', 'created_at']
+]
+const ACCOUNT_MERGE_PREDECESSOR: Record<string, string> = Object.fromEntries(
+  ACCOUNT_MERGE_GROUPS.flatMap(group => group.slice(1).map((key, i) => [key, group[i]]))
+)
+const MERGED_COLUMNS_KEY = 'account-merged-columns'
+const mergedColumns = reactive<Set<string>>(new Set())
 
 // Account filter settings
 const ACCOUNT_FILTER_STORAGE_KEY = 'account-filter-values'
@@ -1081,9 +1143,15 @@ const loadSavedColumns = () => {
       parsed.forEach(key => {
         hiddenColumns.add(key)
       })
-      // Older saved column layouts may have scheduler_score visible; migrate them to the new safe default once.
-      if (localStorage.getItem(HIDDEN_COLUMNS_VERSION_KEY) !== HIDDEN_COLUMNS_CURRENT_VERSION) {
-        hiddenColumns.add('scheduler_score')
+      // Migrate older saved layouts once per step:
+      // - pre "scheduler-score" layouts may have scheduler_score visible (heavy backend scoring);
+      // - pre "load-factor" layouts predate the load_factor column, which is hidden by default.
+      const savedVersion = localStorage.getItem(HIDDEN_COLUMNS_VERSION_KEY)
+      if (savedVersion !== HIDDEN_COLUMNS_CURRENT_VERSION) {
+        if (savedVersion !== HIDDEN_COLUMNS_SCHEDULER_SCORE_VERSION) {
+          hiddenColumns.add('scheduler_score')
+        }
+        hiddenColumns.add('load_factor')
         localStorage.setItem(HIDDEN_COLUMNS_KEY, JSON.stringify([...hiddenColumns]))
         localStorage.setItem(HIDDEN_COLUMNS_VERSION_KEY, HIDDEN_COLUMNS_CURRENT_VERSION)
       }
@@ -1112,6 +1180,40 @@ const saveColumnsToStorage = () => {
 
 const toggleConsumptionPace = () => {
   consumptionPaceEnabled.value = !consumptionPaceEnabled.value
+}
+
+const loadSavedMergedColumns = () => {
+  try {
+    const saved = localStorage.getItem(MERGED_COLUMNS_KEY)
+    if (!saved) return
+    const parsed = JSON.parse(saved)
+    if (!Array.isArray(parsed)) return
+    parsed.forEach(key => {
+      if (typeof key === 'string' && ACCOUNT_MERGE_PREDECESSOR[key]) mergedColumns.add(key)
+    })
+  } catch (e) {
+    console.error('Failed to load merged columns:', e)
+  }
+}
+
+const saveMergedColumnsToStorage = () => {
+  try {
+    localStorage.setItem(MERGED_COLUMNS_KEY, JSON.stringify([...mergedColumns]))
+  } catch (e) {
+    console.error('Failed to save merged columns:', e)
+  }
+}
+
+const isColumnMergeable = (key: string) => key in ACCOUNT_MERGE_PREDECESSOR
+const isColumnMerged = (key: string) => mergedColumns.has(key)
+const toggleColumnMerge = (key: string) => {
+  if (!isColumnMergeable(key)) return
+  if (mergedColumns.has(key)) {
+    mergedColumns.delete(key)
+  } else {
+    mergedColumns.add(key)
+  }
+  saveMergedColumnsToStorage()
 }
 
 const loadSavedAutoRefresh = () => {
@@ -1145,6 +1247,7 @@ const saveAutoRefreshToStorage = () => {
 
 if (typeof window !== 'undefined') {
   loadSavedColumns()
+  loadSavedMergedColumns()
   loadSavedAutoRefresh()
 }
 
@@ -1635,6 +1738,16 @@ const loadUpstreamBillingProbeGlobalState = async () => {
   }
 }
 
+const loadAccountDisplaySettings = async () => {
+  try {
+    const settings = await adminAPI.settings.getSettings()
+    showOpenAIReferrals.value = settings.openai_referral_ui_enabled ?? true
+    showUserCost.value = settings.account_user_cost_ui_enabled ?? true
+  } catch (error) {
+    console.error('Failed to load account display settings:', error)
+  }
+}
+
 const closeAccountToolsDropdown = () => {
   showAccountToolsDropdown.value = false
 }
@@ -1940,29 +2053,58 @@ const allColumns = computed(() => {
   c.push(
     { key: 'proxy', label: t('admin.accounts.columns.proxy'), sortable: false },
     { key: 'priority', label: t('admin.accounts.columns.priority'), sortable: true },
+    { key: 'load_factor', label: t('admin.accounts.columns.loadFactor'), sortable: false },
     { key: 'scheduler_score', label: t('admin.accounts.columns.schedulerScore'), sortable: false },
     { key: 'rate_multiplier', label: t('admin.accounts.columns.billingRateMultiplier'), sortable: true },
     { key: 'upstream_billing_rate', label: t('admin.accounts.columns.upstreamBillingRate'), sortable: true },
     { key: 'last_used_at', label: t('admin.accounts.columns.lastUsed'), sortable: true },
-    { key: 'created_at', label: t('admin.accounts.columns.createdAt'), sortable: true },
     { key: 'expires_at', label: t('admin.accounts.columns.expiresAt'), sortable: true },
+    { key: 'created_at', label: t('admin.accounts.columns.createdAt'), sortable: true },
     { key: 'notes', label: t('admin.accounts.columns.notes'), sortable: false },
     { key: 'actions', label: t('admin.accounts.columns.actions'), sortable: false }
   )
   return c
 })
 
+const columnLabelOf = (key: string) => allColumns.value.find(col => col.key === key)?.label ?? key
+
 // Columns that can be toggled (exclude select, name, and actions)
 const toggleableColumns = computed(() =>
   allColumns.value.filter(col => col.key !== 'select' && col.key !== 'name' && col.key !== 'actions')
 )
 
-// Filtered columns based on visibility
-const cols = computed(() =>
-  allColumns.value.filter(col =>
+// Filtered columns based on visibility, with merged fields folded into their predecessor's column.
+// A merged field joins the column holding the field right before it in its merge group; when that
+// field is hidden the merged field simply starts its own column (fields in a group are peers).
+const cols = computed<Column[]>(() => {
+  const visible = allColumns.value.filter(col =>
     col.key === 'select' || col.key === 'name' || col.key === 'actions' || !hiddenColumns.has(col.key)
   )
-)
+  const result: Column[] = []
+  const partsOf = (col: Column) => col.parts ?? [col]
+  for (const col of visible) {
+    const previousField = ACCOUNT_MERGE_PREDECESSOR[col.key]
+    const last = result[result.length - 1]
+    const lastParts = last ? partsOf(last) : []
+    if (
+      previousField &&
+      mergedColumns.has(col.key) &&
+      lastParts[lastParts.length - 1]?.key === previousField
+    ) {
+      // The ID merge preference lives on the ID column, but the merged cell shows ID first.
+      const parts = col.key === 'id' ? [col, ...lastParts] : [...lastParts, col]
+      result[result.length - 1] = {
+        key: parts.map(part => part.key).join('+'),
+        label: parts.map(part => part.label).join(' · '),
+        sortable: false,
+        parts
+      }
+      continue
+    }
+    result.push(col)
+  }
+  return result
+})
 
 const accountDetailLoading = new Set<number>()
 const loadAccountDetails = async (account: Pick<AccountListItem, 'id'>): Promise<Account | null> => {
@@ -2391,6 +2533,19 @@ const handleProbeUpstreamBilling = async (account: Account) => {
     probingUpstreamBilling.delete(account.id)
   }
 }
+const schedulingSaves = new Map<number, Promise<Account>>()
+const saveAccountSchedulingValue = async (id: number, updates: UpdateAccountRequest) => {
+  // The account update API reads the account before writing it. Serialize edits to the same row.
+  const previous = schedulingSaves.get(id)
+  const pending = (previous?.catch(() => undefined) ?? Promise.resolve())
+    .then(() => adminAPI.accounts.update(id, updates))
+  schedulingSaves.set(id, pending)
+  try {
+    return await pending
+  } finally {
+    if (schedulingSaves.get(id) === pending) schedulingSaves.delete(id)
+  }
+}
 const handleAccountUpdated = (updatedAccount: Account) => {
   patchAccountInList(updatedAccount)
   enterAutoRefreshSilentWindow()
@@ -2707,6 +2862,7 @@ onMounted(async () => {
 
   load()
   loadUpstreamBillingProbeGlobalState()
+  loadAccountDisplaySettings()
   const [, groupsResult] = await Promise.allSettled([
     loadProxies(),
     adminAPI.groups.getAll()
