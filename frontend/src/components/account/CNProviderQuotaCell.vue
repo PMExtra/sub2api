@@ -15,6 +15,7 @@
         :color="tier.window === 'weekly' ? 'emerald' : 'indigo'"
         :utilization="tier.used_percent"
         :resets-at="tier.reset_at"
+        :pace-window="paceWindowFor(tier.window)"
       />
     </div>
 
@@ -67,6 +68,7 @@ import type { CNProviderQuotaProbeResult } from '@/api/admin/cnProviders'
 import type { Account } from '@/types'
 import { cnQuotaCellVisible } from './credentialsBuilder'
 import UsageProgressBar from './UsageProgressBar.vue'
+import { paceWindowFor } from '@/utils/consumptionPace'
 
 const props = defineProps<{
   account: Account
