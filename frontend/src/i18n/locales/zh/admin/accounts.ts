@@ -21,6 +21,8 @@ export default {
       dataActions: '数据操作',
       toolActions: '工具',
       viewColumns: '列显示',
+      displayOptions: '显示选项',
+      showConsumptionPace: '用量窗口显示消耗速率',
       selectedCount: '已选 {count}',
       dataExportConfirmMessage: '导出的数据包含账号与代理的敏感信息，请妥善保存。',
       dataExportConfirm: '确认导出',
@@ -523,6 +525,7 @@ export default {
         }
       },
       usageWindow: {
+        consumptionPaceTooltip: '消耗速率 = 已用额度 ÷ 窗口进度（已用 {used}%，窗口进度 {progress}%）。大于 1.0 表示按当前速度会在重置前用完额度。',
         statsTitle: '5小时窗口用量统计',
         statsTitleDaily: '每日用量统计',
         geminiProDaily: 'Pro',
