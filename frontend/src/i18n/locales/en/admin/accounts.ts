@@ -23,8 +23,16 @@ export default {
       viewColumns: 'Columns',
       displayOptions: 'Display',
       hideUnavailable5hWindow: 'Auto-hide unavailable 5h window',
-      mergeColumn: 'Merge',
-      mergeColumnHint: 'Show in the same column as "{name}"',
+      mergeColumnHint: 'Merge into the "{name}" column',
+      columnsPanel: {
+        preview: 'Header preview',
+        hint: 'Check to show · ↳ merges into the column on the left',
+        alwaysShown: 'Always shown',
+        unmerge: 'Unmerge',
+        count: '{visible} / {total} columns shown',
+        reset: 'Reset to default',
+        schedulerScoreCost: 'Heavy query'
+      },
       loadFactorDefaultHint: 'Load factor not set; concurrency is used',
       selectedCount: '{count} selected',
       dataExportConfirmMessage: 'The exported data contains sensitive account and proxy information. Store it securely.',

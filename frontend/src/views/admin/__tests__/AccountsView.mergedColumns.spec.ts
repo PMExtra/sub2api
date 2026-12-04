@@ -124,8 +124,8 @@ describe('admin AccountsView merged columns', () => {
     await flushPromises()
 
     const keys = columnKeys(wrapper)
-    expect(keys).toEqual(expect.arrayContaining(['name', 'id', 'capacity', 'status', 'schedulable', 'priority']))
-    expect(keys.slice(keys.indexOf('name'), keys.indexOf('name') + 2)).toEqual(['name', 'id'])
+    expect(keys).toEqual(expect.arrayContaining(['id', 'name', 'capacity', 'status', 'schedulable', 'priority']))
+    expect(keys.slice(keys.indexOf('id'), keys.indexOf('id') + 2)).toEqual(['id', 'name'])
     expect(keys.slice(keys.indexOf('last_used_at'), keys.indexOf('last_used_at') + 3)).toEqual([
       'last_used_at', 'expires_at', 'created_at'
     ])
@@ -161,7 +161,7 @@ describe('admin AccountsView merged columns', () => {
   it('folds merged fields into the predecessor column and keeps per-part sortability', async () => {
     hideColumns([])
     localStorage.setItem('account-merged-columns', JSON.stringify([
-      'id', 'status', 'schedulable', 'load_factor', 'expires_at', 'created_at'
+      'name', 'status', 'schedulable', 'load_factor', 'expires_at', 'created_at'
     ]))
 
     const wrapper = mountView()
@@ -207,12 +207,59 @@ describe('admin AccountsView merged columns', () => {
 
   it('ignores unknown keys in the saved merge preference', async () => {
     hideColumns([])
-    localStorage.setItem('account-merged-columns', JSON.stringify(['notes', 'proxy', 'name']))
+    localStorage.setItem('account-merged-columns', JSON.stringify(['notes', 'proxy', 'capacity']))
 
     const wrapper = mountView()
     await flushPromises()
 
     expect(columnKeys(wrapper).some((key) => key.includes('+'))).toBe(false)
+  })
+
+  it('migrates the legacy ID merge preference to Name, keeping ID first', async () => {
+    hideColumns([])
+    localStorage.setItem('account-merged-columns', JSON.stringify(['id']))
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.get('[data-column="id+name"]').attributes('data-parts')).toBe('id*,name*')
+  })
+
+  it('merges into the nearest visible field of the group when a middle field is hidden', async () => {
+    hideColumns(['status'])
+    localStorage.setItem('account-merged-columns', JSON.stringify(['schedulable']))
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(columnKeys(wrapper)).toContain('capacity+schedulable')
+  })
+
+  it('re-attaches a merged field to a middle field that is shown again unmerged', async () => {
+    hideColumns([])
+    localStorage.setItem('account-merged-columns', JSON.stringify(['schedulable']))
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    const keys = columnKeys(wrapper)
+    expect(keys).toContain('capacity')
+    expect(keys).toContain('status+schedulable')
+  })
+
+  it('sorts time columns newest first on the first click', async () => {
+    const wrapper = mountView(true)
+    await flushPromises()
+
+    await wrapper.get('[data-sort-key="last_used_at"]').trigger('click')
+    await flushPromises()
+    expect(listAccounts).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ sort_by: 'last_used_at', sort_order: 'desc' }),
+      expect.anything()
+    )
+    wrapper.unmount()
   })
 
   it.each([false, true])('edits both fields in sequence with merged columns set to %s', async (merged) => {

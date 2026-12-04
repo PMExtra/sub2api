@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import DataTable from '../DataTable.vue'
@@ -47,40 +47,111 @@ describe('DataTable', () => {
     localStorage.clear()
   })
 
-  it('renders paired sort arrows and highlights the active direction', async () => {
-    const wrapper = mount(DataTable, {
-      props: {
-        columns: [
-          { key: 'name', label: 'Name', sortable: true },
-          { key: 'created_at', label: 'Created', sortable: true }
-        ],
-        data: [
-          { id: 1, name: 'Beta', created_at: '2026-01-02T00:00:00Z' },
-          { id: 2, name: 'Alpha', created_at: '2026-01-01T00:00:00Z' }
-        ],
-        defaultSortKey: 'name',
-        defaultSortOrder: 'asc'
-      },
-      slots: {
-        'header-name': '<span data-test="custom-name-header">Name</span>'
-      }
+  describe('header sorting', () => {
+    const sortColumns = [
+      { key: 'name', label: 'Name', sortable: true },
+      { key: 'created_at', label: 'Created', sortable: true, sortFirstOrder: 'desc' as const },
+      { key: 'note', label: 'Note' }
+    ]
+    const sortData = [
+      { id: 1, name: 'Beta', created_at: '2026-01-02T00:00:00Z', note: 'b' },
+      { id: 2, name: 'Alpha', created_at: '2026-01-01T00:00:00Z', note: 'a' }
+    ]
+    const mountSortable = (extra: Record<string, unknown> = {}) =>
+      mount(DataTable, {
+        props: {
+          columns: sortColumns,
+          data: sortData,
+          rowKey: 'id',
+          serverSideSort: true,
+          defaultSortKey: 'name',
+          defaultSortOrder: 'asc',
+          ...extra
+        },
+        slots: {
+          'header-name': '<span data-test="custom-name-header">Name</span>',
+          'header-extra-created_at': '<button data-test="created-help">?</button>'
+        }
+      })
+
+    it('shows a single arrow on the active column and reserves no arrow space elsewhere', async () => {
+      const wrapper = mountSortable()
+      await wrapper.vm.$nextTick()
+
+      const [nameHeader, createdHeader, noteHeader] = wrapper.findAll('th')
+      expect(nameHeader.find('[data-test="custom-name-header"]').exists()).toBe(true)
+      expect(nameHeader.attributes('aria-sort')).toBe('ascending')
+      expect(nameHeader.get('[data-sort-indicator]').attributes('data-sort-indicator')).toBe('asc')
+      expect(createdHeader.find('[data-sort-key="created_at"]').exists()).toBe(true)
+      expect(createdHeader.find('[data-sort-indicator]').exists()).toBe(false)
+      expect(noteHeader.find('button').exists()).toBe(false)
+      expect(noteHeader.attributes('aria-sort')).toBeUndefined()
     })
 
-    await wrapper.vm.$nextTick()
+    it('starts a new column with its first order and flips on later clicks', async () => {
+      const wrapper = mountSortable()
+      await wrapper.vm.$nextTick()
+      const created = () => wrapper.get('[data-sort-key="created_at"]')
 
-    const nameHeader = wrapper.findAll('th')[0]
-    expect(nameHeader.find('[data-test="custom-name-header"]').exists()).toBe(true)
-    expect(nameHeader.attributes('aria-sort')).toBe('ascending')
-    expect(nameHeader.findAll('svg')).toHaveLength(2)
-    expect(nameHeader.findAll('svg')[0].classes()).toContain('text-primary-600')
-    expect(nameHeader.findAll('svg')[1].classes()).toContain('text-gray-300')
+      expect(created().attributes('title')).toBe('common.sortClickDesc')
+      await created().trigger('click')
+      expect(wrapper.emitted('sort')?.at(-1)).toEqual(['created_at', 'desc'])
 
-    await nameHeader.trigger('click')
-    await wrapper.vm.$nextTick()
+      expect(created().attributes('title')).toBe('common.sortClickAsc')
+      await created().trigger('click')
+      expect(wrapper.emitted('sort')?.at(-1)).toEqual(['created_at', 'asc'])
 
-    expect(nameHeader.attributes('aria-sort')).toBe('descending')
-    expect(nameHeader.findAll('svg')[0].classes()).toContain('text-gray-300')
-    expect(nameHeader.findAll('svg')[1].classes()).toContain('text-primary-600')
+      expect(created().attributes('title')).toBe('common.sortClickDesc')
+      await created().trigger('click')
+      expect(wrapper.emitted('sort')?.at(-1)).toEqual(['created_at', 'desc'])
+      expect(wrapper.findAll('th')[0].attributes('aria-sort')).toBe('none')
+    })
+
+    it('toggles the default column between its two orders', async () => {
+      const wrapper = mountSortable()
+      await wrapper.vm.$nextTick()
+      const name = () => wrapper.get('[data-sort-key="name"]')
+
+      await name().trigger('click')
+      expect(wrapper.emitted('sort')?.at(-1)).toEqual(['name', 'desc'])
+      await name().trigger('click')
+      expect(wrapper.emitted('sort')?.at(-1)).toEqual(['name', 'asc'])
+    })
+
+    it('keeps header extras outside the sort button', async () => {
+      const wrapper = mountSortable()
+      await wrapper.vm.$nextTick()
+
+      const help = wrapper.get('[data-test="created-help"]')
+      expect(help.element.closest('[data-sort-key]')).toBeNull()
+      await help.trigger('click')
+      expect(wrapper.emitted('sort')).toBeUndefined()
+    })
+
+    it('sorts client-side data without emitting', async () => {
+      const wrapper = mountSortable({ serverSideSort: false })
+      await wrapper.vm.$nextTick()
+
+      await wrapper.get('[data-sort-key="created_at"]').trigger('click')
+      expect(wrapper.emitted('sort')).toBeUndefined()
+      expect(wrapper.findAll('tbody tr')[0].text()).toContain('Beta')
+    })
+
+    it('offers a field and direction picker on mobile cards', async () => {
+      stubMobileMatchMedia()
+      const wrapper = mountSortable()
+      await wrapper.vm.$nextTick()
+
+      const picker = wrapper.get('[data-test="mobile-sort"]')
+      expect(picker.findAll('option').map((option) => option.attributes('value'))).toEqual(['name', 'created_at'])
+
+      await picker.get('select').setValue('created_at')
+      expect(wrapper.emitted('sort')?.at(-1)).toEqual(['created_at', 'desc'])
+      expect(picker.get('[data-test="mobile-sort-order"]').text()).toBe('common.sortDesc')
+
+      await picker.get('[data-test="mobile-sort-order"]').trigger('click')
+      expect(wrapper.emitted('sort')?.at(-1)).toEqual(['created_at', 'asc'])
+    })
   })
 
   it('renders every row with no virtual padding spacer for small datasets (virtualization off)', async () => {
@@ -358,6 +429,33 @@ describe('DataTable', () => {
     expect(wrapper.emitted('update:selectedKeys')?.at(-1)?.[0]).toEqual([99, 1, 2])
   })
 
+  it('pins extra leading columns with a measured left offset', async () => {
+    const wrapper = mount(DataTable, {
+      props: {
+        columns: [
+          { key: 'select', label: '' },
+          { key: 'id', label: 'ID' },
+          { key: 'name', label: 'Name' },
+          { key: 'status', label: 'Status' }
+        ],
+        data: [{ id: 1, name: 'Alpha', status: 'ok' }],
+        rowKey: 'id',
+        stickyLeadingColumns: 2
+      }
+    })
+    await flushPromises()
+
+    const headers = wrapper.findAll('thead th')
+    expect(headers[1].classes()).toContain('sticky-col-left-second')
+    expect(headers[2].classes()).toContain('sticky-col')
+    expect(headers[2].attributes('style')).toContain('left:')
+    expect(headers[3].classes()).not.toContain('sticky-col')
+
+    await wrapper.setProps({ stickyLeadingColumns: 1 })
+    await flushPromises()
+    expect(wrapper.findAll('thead th')[2].classes()).not.toContain('sticky-col')
+  })
+
   describe('merged columns', () => {
     const mergedColumns = [
       {
@@ -412,6 +510,33 @@ describe('DataTable', () => {
 
       expect(wrapper.get('[data-sort-key="id"]').attributes('aria-pressed')).toBe('true')
       expect(wrapper.get('th').attributes('aria-sort')).toBe('descending')
+    })
+
+    it('shows a field icon with the field label before parts that set mergedIcon', () => {
+      const wrapper = mount(DataTable, {
+        props: {
+          columns: [
+            {
+              key: 'priority+load_factor',
+              label: 'Priority · Load',
+              parts: [
+                { key: 'priority', label: 'Priority', mergedIcon: 'flag' },
+                { key: 'load_factor', label: 'Load', mergedIcon: 'scale' },
+                { key: 'note', label: 'Note' }
+              ]
+            }
+          ],
+          data: [{ id: 1, priority: 3, load_factor: 8, note: 'n' }],
+          rowKey: 'id'
+        }
+      })
+
+      const cell = wrapper.get('[data-test="merged-cell"]')
+      const icon = cell.get('[data-field="load_factor"] [data-merged-icon]')
+      expect(icon.attributes('data-merged-icon')).toBe('scale')
+      expect(icon.attributes('aria-label')).toBe('Load')
+      expect(cell.get('[data-field="load_factor"]').text()).toContain('8')
+      expect(cell.find('[data-field="note"] [data-merged-icon]').exists()).toBe(false)
     })
 
     it('renders each part slot stacked in one cell', () => {

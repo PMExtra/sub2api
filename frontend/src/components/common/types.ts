@@ -6,6 +6,13 @@ export interface Column {
   key: string
   label: string
   sortable?: boolean
+  /** Order applied on the first click; e.g. 'desc' for times and amounts. Defaults to 'asc'. */
+  sortFirstOrder?: 'asc' | 'desc'
+  /**
+   * Icon (an Icon name) shown before this field when it is stacked in a merged column, so fields
+   * with the same format stay distinguishable. Hovering the icon shows the field label.
+   */
+  mergedIcon?: string
   class?: string
   formatter?: (value: any, row: any) => string
   /**
