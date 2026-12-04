@@ -23,8 +23,16 @@ export default {
       viewColumns: '列显示',
       displayOptions: '显示选项',
       hideUnavailable5hWindow: '自动隐藏不可用的 5h 窗口',
-      mergeColumn: '合并',
-      mergeColumnHint: '与「{name}」合并为一列显示',
+      mergeColumnHint: '合并到「{name}」所在列',
+      columnsPanel: {
+        preview: '表头预览',
+        hint: '勾选显示 · 点 ↳ 合并到左侧列',
+        alwaysShown: '始终显示',
+        unmerge: '取消合并',
+        count: '已显示 {visible} / {total} 列',
+        reset: '恢复默认',
+        schedulerScoreCost: '较耗资源'
+      },
       loadFactorDefaultHint: '未设置负载因子，按并发数计算',
       selectedCount: '已选 {count}',
       dataExportConfirmMessage: '导出的数据包含账号与代理的敏感信息，请妥善保存。',
