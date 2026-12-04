@@ -742,6 +742,9 @@ func shouldFailoverOpenAIPassthroughResponse(account *Account, statusCode int, r
 	if hit, _, _ := detectOpenAICyberPolicy(responseBody); hit {
 		return false
 	}
+	if isOpenAIAPIKeyCreditBalanceExhausted(account, statusCode, responseBody) {
+		return true
+	}
 	if isOpenAIContextWindowError("", responseBody) {
 		return false
 	}
@@ -1374,7 +1377,7 @@ func openAIStreamDataStartsClientOutput(data, eventType string) bool {
 		// failover 分支，只能把致命错误原样转发给客户端。不可重试类
 		// （content_policy / invalid_request 等）维持原样转发，保留上游错误细节。
 		payload := []byte(trimmed)
-		return !openAIStreamFailedEventShouldFailover(payload, extractOpenAISSEErrorMessage(payload))
+		return !openAIStreamFailedEventShouldFailover(nil, payload, extractOpenAISSEErrorMessage(payload))
 	case "response.output_item.added", "response.content_part.added", "response.reasoning_summary_part.added",
 		"response.content_part.done", "response.reasoning_summary_part.done":
 		return openAIStreamAddedEventStartsClientOutput([]byte(trimmed), eventType)
@@ -1466,7 +1469,7 @@ func openAIStreamDataStartsSemanticTTFT(data, eventType string) bool {
 		return false
 	case "error":
 		payload := []byte(trimmed)
-		return !openAIStreamFailedEventShouldFailover(payload, extractOpenAISSEErrorMessage(payload))
+		return !openAIStreamFailedEventShouldFailover(nil, payload, extractOpenAISSEErrorMessage(payload))
 	default:
 		return !openAIStreamEventIsMetadata(eventType)
 	}
@@ -1492,7 +1495,7 @@ func openAIStreamDataStartsTTFT(data, eventType string, forceOutput bool, mode s
 }
 
 // openAIStreamFailedEventErrorCode 提取流内 failed 事件的错误码（小写），
-// 兼容 response.failed 的嵌套形态与裸 error 形态。
+// 兼容 response.failed 的嵌套形态与 error 事件的嵌套字段。
 func openAIStreamFailedEventErrorCode(payload []byte) string {
 	code := strings.ToLower(strings.TrimSpace(gjson.GetBytes(payload, "response.error.code").String()))
 	if code == "" {
@@ -1589,12 +1592,15 @@ var openAIStreamErrorStatusPaths = []string{
 	"status",
 }
 
-func openAIStreamFailedEventSemanticStatus(payload []byte, message string) int {
+func openAIStreamFailedEventSemanticStatus(account *Account, payload []byte, message string) int {
+	code := openAIStreamFailedEventErrorCode(payload)
+	if isOpenAIAPIKeyCreditBalanceExhausted(account, http.StatusTooManyRequests, payload) {
+		return http.StatusTooManyRequests
+	}
 	if isOpenAIContextWindowError(message, payload) {
 		return http.StatusBadRequest
 	}
 
-	code := openAIStreamFailedEventErrorCode(payload)
 	errType := strings.ToLower(strings.TrimSpace(gjson.GetBytes(payload, "response.error.type").String()))
 	if errType == "" {
 		errType = strings.ToLower(strings.TrimSpace(gjson.GetBytes(payload, "error.type").String()))
@@ -1624,11 +1630,11 @@ func openAIStreamFailedEventSemanticStatus(payload []byte, message string) int {
 	}
 }
 
-func openAIStreamFailureStatus(payload []byte, message string) int {
+func openAIStreamFailureStatus(account *Account, payload []byte, message string) int {
 	if len(bytes.TrimSpace(payload)) == 0 || !gjson.ValidBytes(payload) {
 		return http.StatusBadGateway
 	}
-	semanticStatus := openAIStreamFailedEventSemanticStatus(payload, message)
+	semanticStatus := openAIStreamFailedEventSemanticStatus(account, payload, message)
 	switch semanticStatus {
 	case http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests, 529:
 		return semanticStatus
@@ -1764,7 +1770,7 @@ func applyOpenAIStreamFailedErrorPassthroughRule(
 	failedMessage string,
 ) (status int, errType string, errMsg string, matched bool) {
 	ruleBody := openAIStreamFailedEventPassthroughBody(payload, failedMessage)
-	upstreamStatus := openAIStreamFailedEventSemanticStatus(payload, failedMessage)
+	upstreamStatus := openAIStreamFailedEventSemanticStatus(nil, payload, failedMessage)
 	return applyErrorPassthroughRule(
 		c,
 		platform,
@@ -1803,7 +1809,7 @@ func ApplyOpenAIStreamFailedFrameRule(c *gin.Context, failoverErr *UpstreamFailo
 	return status, errType, errMsg, true
 }
 
-func openAIStreamFailedEventShouldFailover(payload []byte, message string) bool {
+func openAIStreamFailedEventShouldFailover(account *Account, payload []byte, message string) bool {
 	if hit, _, _ := detectOpenAICyberPolicy(payload); hit {
 		return false
 	}
@@ -1813,7 +1819,7 @@ func openAIStreamFailedEventShouldFailover(payload []byte, message string) bool 
 	if isOpenAIUpstreamAccessStateError(message, payload) {
 		return true
 	}
-	semanticStatus := openAIStreamFailureStatus(payload, message)
+	semanticStatus := openAIStreamFailureStatus(account, payload, message)
 	if semanticStatus == http.StatusForbidden {
 		return openAIStream403AccountFailure(payload, message)
 	}
@@ -1855,7 +1861,7 @@ func openAIStreamFailedEventShouldFailover(payload []byte, message string) bool 
 	return true
 }
 
-func openAIStreamErrorEventShouldFailover(payload []byte, message string) bool {
+func openAIStreamErrorEventShouldFailover(account *Account, payload []byte, message string) bool {
 	if hit, _, _ := detectOpenAICyberPolicy(payload); hit {
 		return false
 	}
@@ -1865,7 +1871,7 @@ func openAIStreamErrorEventShouldFailover(payload []byte, message string) bool {
 	if isOpenAIUpstreamAccessStateError(message, payload) {
 		return true
 	}
-	switch openAIStreamFailedEventSemanticStatus(payload, message) {
+	switch openAIStreamFailedEventSemanticStatus(account, payload, message) {
 	case http.StatusForbidden:
 		return openAIStream403AccountFailure(payload, message)
 	case http.StatusUnauthorized, http.StatusTooManyRequests, 529:
@@ -1890,7 +1896,7 @@ func (s *OpenAIGatewayService) handleOpenAIStreamTerminalAccountSideEffects(
 	headers http.Header,
 	canonicalModel ...string,
 ) (int, bool) {
-	statusCode := openAIStreamFailureStatus(payload, message)
+	statusCode := openAIStreamFailureStatus(account, payload, message)
 	if statusCode == http.StatusServiceUnavailable && (account == nil || account.Platform != PlatformOpenAI) {
 		return statusCode, false
 	}
@@ -1935,7 +1941,7 @@ func openAIStreamFailedEventRetryableOnSameAccount(account *Account, payload []b
 	if !account.IsPoolMode() {
 		return false
 	}
-	semanticStatus := openAIStreamFailedEventSemanticStatus(payload, message)
+	semanticStatus := openAIStreamFailedEventSemanticStatus(account, payload, message)
 	return account.IsPoolModeRetryableStatus(semanticStatus) ||
 		isOpenAITransientProcessingError(http.StatusBadRequest, message, payload)
 }
@@ -1953,7 +1959,7 @@ func (s *OpenAIGatewayService) recordOpenAIStreamUpstreamError(
 	if message == "" {
 		message = "OpenAI upstream response failed"
 	}
-	statusCode := openAIStreamFailureStatus(payload, message)
+	statusCode := openAIStreamFailureStatus(account, payload, message)
 	detail := ""
 	if len(payload) > 0 && s != nil && s.cfg != nil && s.cfg.Gateway.LogUpstreamErrorBody {
 		maxBytes := s.cfg.Gateway.LogUpstreamErrorBodyMaxBytes
@@ -2094,9 +2100,9 @@ func (s *OpenAIGatewayService) nonStreamingTerminalFailureFailover(
 	if account == nil || IsResponseCommitted(c) {
 		return nil
 	}
-	shouldFailover := openAIStreamFailedEventShouldFailover(payload, message)
+	shouldFailover := openAIStreamFailedEventShouldFailover(account, payload, message)
 	if terminalType == "error" {
-		shouldFailover = openAIStreamErrorEventShouldFailover(payload, message)
+		shouldFailover = openAIStreamErrorEventShouldFailover(account, payload, message)
 	}
 	if !shouldFailover {
 		return nil
@@ -2162,6 +2168,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 	responseFailedPending := false
 	var bareErrorPayload []byte
 	bareErrorAccountSideEffectsPending := false
+	creditBalanceExhaustedBlocked := false
 	// Passthrough leaves upstream events untouched; the tracker only learns the
 	// upstream created_at so a synthesized response.failed matches the stream.
 	var createdAtTracker responsesCreatedAtStamper
@@ -2239,7 +2246,8 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 		if clientDisconnected || !writePendingLines() {
 			return
 		}
-		if _, err := fmt.Fprint(w, buildOpenAIResponseFailedSSE(responseID, originalModel, createdAtTracker.Value(), bareErrorPayload, failedMessage)); err != nil {
+		clientPayload, _ := sanitizeOpenAICreditExhaustedEventForClient(account, bareErrorPayload)
+		if _, err := fmt.Fprint(w, buildOpenAIResponseFailedSSE(responseID, originalModel, createdAtTracker.Value(), clientPayload, failedMessage)); err != nil {
 			clientDisconnected = true
 			return
 		}
@@ -2259,6 +2267,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 	scanner.Split(newBoundedSSESplit(s.cfg, maxLineSize, nil))
 	defer putSSEScannerBuf64K(scanBuf)
 	documentScanner := newOpenAISSEJSONDocumentScanner(scanner)
+	documentScanner.joinErrorData = account != nil && account.Platform == PlatformOpenAI && account.Type == AccountTypeAPIKey
 
 	needModelReplace := strings.TrimSpace(originalModel) != "" && strings.TrimSpace(mappedModel) != "" && strings.TrimSpace(originalModel) != strings.TrimSpace(mappedModel)
 	resultWithUsage := func() *openaiStreamingResultPassthrough {
@@ -2363,7 +2372,13 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 					}
 				}
 				if outputStarted && !cyberHit {
-					if codexFailureTerminal && eventType == "error" {
+					creditBalanceExhausted := isOpenAIAPIKeyCreditBalanceExhausted(account, http.StatusTooManyRequests, dataBytes)
+					if creditBalanceExhausted {
+						if !creditBalanceExhaustedBlocked {
+							_, creditBalanceExhaustedBlocked = s.handleOpenAIStreamTerminalAccountSideEffects(c, account, dataBytes, failedMessage, resp.Header, mappedModel)
+						}
+						bareErrorAccountSideEffectsPending = false
+					} else if codexFailureTerminal && eventType == "error" {
 						// Wait for the authoritative response.failed before mutating
 						// account health; EOF synthesis applies the pending effect.
 						bareErrorAccountSideEffectsPending = true
@@ -2381,9 +2396,9 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 					shouldFailover := false
 					if !cyberHit {
 						if eventType == "error" {
-							shouldFailover = openAIStreamErrorEventShouldFailover(dataBytes, failedMessage)
+							shouldFailover = openAIStreamErrorEventShouldFailover(account, dataBytes, failedMessage)
 						} else {
-							shouldFailover = openAIStreamFailedEventShouldFailover(dataBytes, failedMessage)
+							shouldFailover = openAIStreamFailedEventShouldFailover(account, dataBytes, failedMessage)
 						}
 					}
 					if shouldFailover {
@@ -2425,6 +2440,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 			}
 			imageCounter.AddSSEData(dataBytes)
 			if sanitizedData, sanitized := sanitizeOpenAIResponseFailedEventForClient(
+				account,
 				dataBytes,
 				eventType,
 				openAIStreamClientOutputStarted(c, clientOutputStarted),
