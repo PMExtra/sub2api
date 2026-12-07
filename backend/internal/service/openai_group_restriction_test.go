@@ -95,23 +95,17 @@ func TestCodexGroupRoutingRejectsInvalidVersionsBeforeFallback(t *testing.T) {
 		{name: "third party", userAgent: "curl/8.0", wantGroup: fallback},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, catalog := range []bool{false, true} {
-				c := codexRoutingContext(group, !catalog)
-				c.Request.Header.Set("User-Agent", tc.userAgent)
-				if catalog {
-					c.Request.Method = http.MethodGet
-					c.Request.URL.Path = "/v1/models"
-				}
-				ctx, err := svc.withCodexGroupRouting(c, group, nil, catalog)
-				if tc.wantGroup == nil {
-					require.ErrorIs(t, err, ErrCodexOnly, "catalog=%t", catalog)
-					require.ErrorContains(t, err, tc.message)
-					require.Same(t, group, OpenAIRoutingGroup(ctx, group))
-					continue
-				}
-				require.NoError(t, err, "catalog=%t", catalog)
-				require.Same(t, tc.wantGroup, OpenAIRoutingGroup(ctx, group))
+			c := codexRoutingContext(group, true)
+			c.Request.Header.Set("User-Agent", tc.userAgent)
+			ctx, err := svc.WithCodexGroupRouting(c, group, nil)
+			if tc.wantGroup == nil {
+				require.ErrorIs(t, err, ErrCodexOnly)
+				require.ErrorContains(t, err, tc.message)
+				require.Same(t, group, OpenAIRoutingGroup(ctx, group))
+				return
 			}
+			require.NoError(t, err)
+			require.Same(t, tc.wantGroup, OpenAIRoutingGroup(ctx, group))
 		})
 	}
 }

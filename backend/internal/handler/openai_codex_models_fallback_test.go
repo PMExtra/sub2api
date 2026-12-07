@@ -48,13 +48,16 @@ func TestCodexModelsFallsBackToLocalManifestAfterAllCandidatesFail(t *testing.T)
 	require.Contains(t, codexHandlerManifestSlugs(t, recorder), "gpt-5.6-sol")
 }
 
-func TestCodexModelsFallbackPrefersGroupModelsListConfig(t *testing.T) {
+func TestCodexModelsLocalFallbackUsesAPIKeyGroupModelsList(t *testing.T) {
 	handler, upstream, groupID := newCodexModelsFailoverTestHandler(http.StatusServiceUnavailable)
 	upstream.statuses = map[int64]int{
 		1: http.StatusServiceUnavailable,
 		2: http.StatusServiceUnavailable,
 	}
-	group := &service.Group{ID: groupID, Platform: service.PlatformOpenAI}
+	fallbackID := groupID + 1
+	group := &service.Group{
+		ID: groupID, Platform: service.PlatformOpenAI, CodexOnly: true, FallbackGroupID: &fallbackID,
+	}
 	group.ModelAllowlist = service.GroupModelAllowlist{
 		Enabled: true,
 		Models:  []string{"gpt-5.6-luna", "gpt-6.2-sol"},
