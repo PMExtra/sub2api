@@ -135,27 +135,8 @@ func (d *OpenAICodexClientRestrictionDetector) Detect(c *gin.Context, account *A
 	// 5. Codex 版本：仅对官方候选（官方 UA / 官方 originator）。版本必须可识别（需求②），再校验 [min,max]。
 	//    白名单/账号预设/App Server 候选可能不带可解析引擎版本，整块跳过。
 	if reason == CodexClientRestrictionReasonMatchedUA || reason == CodexClientRestrictionReasonMatchedOriginator {
-		ver, ok := openai.ParseCodexEngineVersion(userAgent)
-		if !ok {
-			return CodexClientRestrictionDetectionResult{Enabled: true, Matched: false, Reason: CodexClientRestrictionReasonVersionUndetectable}
-		}
-		if policy.MinCodexVersion != "" && CompareVersions(ver, policy.MinCodexVersion) < 0 {
-			return CodexClientRestrictionDetectionResult{
-				Enabled:         true,
-				Matched:         false,
-				Reason:          CodexClientRestrictionReasonVersionTooLow,
-				DetectedVersion: ver,
-				MinCodexVersion: policy.MinCodexVersion,
-			}
-		}
-		if policy.MaxCodexVersion != "" && CompareVersions(ver, policy.MaxCodexVersion) > 0 {
-			return CodexClientRestrictionDetectionResult{
-				Enabled:         true,
-				Matched:         false,
-				Reason:          CodexClientRestrictionReasonVersionTooHigh,
-				DetectedVersion: ver,
-				MaxCodexVersion: policy.MaxCodexVersion,
-			}
+		if result := codexClientVersionFailure(userAgent, policy); result.Reason != "" {
+			return result
 		}
 	}
 
@@ -169,6 +150,26 @@ func (d *OpenAICodexClientRestrictionDetector) Detect(c *gin.Context, account *A
 	}
 
 	return CodexClientRestrictionDetectionResult{Enabled: true, Matched: true, Reason: reason}
+}
+
+func codexClientVersionFailure(userAgent string, policy CodexRestrictionPolicy) CodexClientRestrictionDetectionResult {
+	version, ok := openai.ParseCodexEngineVersion(userAgent)
+	switch {
+	case !ok:
+		return CodexClientRestrictionDetectionResult{Enabled: true, Reason: CodexClientRestrictionReasonVersionUndetectable}
+	case policy.MinCodexVersion != "" && CompareVersions(version, policy.MinCodexVersion) < 0:
+		return CodexClientRestrictionDetectionResult{
+			Enabled: true, Reason: CodexClientRestrictionReasonVersionTooLow,
+			DetectedVersion: version, MinCodexVersion: policy.MinCodexVersion,
+		}
+	case policy.MaxCodexVersion != "" && CompareVersions(version, policy.MaxCodexVersion) > 0:
+		return CodexClientRestrictionDetectionResult{
+			Enabled: true, Reason: CodexClientRestrictionReasonVersionTooHigh,
+			DetectedVersion: version, MaxCodexVersion: policy.MaxCodexVersion,
+		}
+	default:
+		return CodexClientRestrictionDetectionResult{}
+	}
 }
 
 // CodexClientRestrictionMessage 把检测结果映射为面向客户端的 403 文案。

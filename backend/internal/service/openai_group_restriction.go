@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/gin-gonic/gin"
 )
 
@@ -65,22 +66,39 @@ func openAIResolvedFallbackGroup(ctx context.Context, groupID int64) *Group {
 // WithCodexGroupRouting resolves only group-level policy. Account-level client
 // restrictions remain unchanged and are checked by their existing forwarders.
 func (s *OpenAIGatewayService) WithCodexGroupRouting(c *gin.Context, group *Group, body []byte) (context.Context, error) {
+	return s.withCodexGroupRouting(c, group, body, false)
+}
+
+// WithCodexModelsGroupRouting applies group routing to a catalog request.
+// Official catalog refreshes lack the engine fingerprint used for generation.
+func (s *OpenAIGatewayService) WithCodexModelsGroupRouting(c *gin.Context, group *Group) (context.Context, error) {
+	return s.withCodexGroupRouting(c, group, nil, true)
+}
+
+func (s *OpenAIGatewayService) withCodexGroupRouting(c *gin.Context, group *Group, body []byte, modelCatalog bool) (context.Context, error) {
 	ctx := c.Request.Context()
 	if group == nil || group.Platform != PlatformOpenAI || !group.CodexOnly {
 		return ctx, nil
 	}
 	// Reuse the same global client policy, without any account-specific exception.
 	clientPolicyAccount := &Account{Platform: PlatformOpenAI, Type: AccountTypeOAuth, Extra: map[string]any{"codex_cli_only": true}}
-	result := s.detectCodexClientRestriction(c, clientPolicyAccount, body)
-	if result.Matched {
-		return ctx, nil
+	policy := s.codexClientRestrictionPolicy(c, clientPolicyAccount)
+	userAgent := c.GetHeader("User-Agent")
+	official := openai.IsCodexOfficialClientRequestStrict(userAgent) || openai.IsCodexOfficialClientOriginator(c.GetHeader("originator"))
+	if official {
+		// Version rejection takes precedence over routing and force-Codex mode.
+		switch result := codexClientVersionFailure(userAgent, policy); result.Reason {
+		case CodexClientRestrictionReasonVersionTooLow, CodexClientRestrictionReasonVersionTooHigh:
+			return ctx, codexGroupVersionError{result: result}
+		case CodexClientRestrictionReasonVersionUndetectable:
+			return ctx, ErrCodexOnly
+		}
+		if modelCatalog {
+			policy.EngineFingerprintSignals = nil
+		}
 	}
-	// Version failures already identify an official client and must stop routing.
-	switch result.Reason {
-	case CodexClientRestrictionReasonVersionTooLow, CodexClientRestrictionReasonVersionTooHigh:
-		return ctx, codexGroupVersionError{result: result}
-	case CodexClientRestrictionReasonVersionUndetectable:
-		return ctx, ErrCodexOnly
+	if s.getCodexClientRestrictionDetector().Detect(c, clientPolicyAccount, policy, body).Matched {
+		return ctx, nil
 	}
 	sourceID := group.ID
 	visited := map[int64]bool{sourceID: true}
