@@ -58,6 +58,75 @@ func setCodexGroupRoutingAuth(c *gin.Context, key *service.APIKey) {
 	c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: key.UserID, Concurrency: 10})
 }
 
+func TestCodexModelsGroupRoutingAndLocalFallback(t *testing.T) {
+	for _, tc := range []struct {
+		name, userAgent, originator string
+		wantModel, wantError        string
+		wantAccount                 int64
+		forceCodex                  bool
+	}{
+		{name: "CLI without fingerprint", userAgent: "codex_cli_rs/0.166.0", wantModel: "gpt-5.6-sol", wantAccount: 1},
+		{name: "desktop without fingerprint", userAgent: "Codex Desktop/0.166.0", wantModel: "gpt-5.6-sol", wantAccount: 1},
+		{name: "third party with catalog version", userAgent: "curl/8.0", wantModel: "gpt-5.6-luna", wantAccount: 2},
+		{name: "CLI too old despite catalog version", userAgent: "codex_cli_rs/0.140.0", wantError: "below the minimum required version"},
+		{name: "CLI too new in force mode", userAgent: "codex_cli_rs/0.201.0", wantError: "exceeds the maximum allowed version", forceCodex: true},
+		{name: "official originator without engine version", userAgent: "Codex", originator: "codex_cli_rs", wantError: service.ErrCodexOnly.Error()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := &service.Group{ID: 9450, Platform: service.PlatformOpenAI, Status: service.StatusActive, CodexOnly: true,
+				ModelAllowlist: service.GroupModelAllowlist{Enabled: true, Models: []string{"gpt-5.6-sol"}}}
+			fallback := &service.Group{ID: 9451, Platform: service.PlatformOpenAI, Status: service.StatusActive,
+				ModelAllowlist: service.GroupModelAllowlist{Enabled: true, Models: []string{"gpt-5.6-luna"}}}
+			source.FallbackGroupID = &fallback.ID
+			accounts := []service.Account{
+				{ID: 1, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey, Status: service.StatusActive, Schedulable: true,
+					Credentials:   map[string]any{"api_key": "test-key", "base_url": "https://source.example/v1"},
+					AccountGroups: []service.AccountGroup{{AccountID: 1, GroupID: source.ID}}},
+				{ID: 2, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey, Status: service.StatusActive, Schedulable: true,
+					Credentials:   map[string]any{"api_key": "test-key", "base_url": "https://fallback.example/v1"},
+					AccountGroups: []service.AccountGroup{{AccountID: 2, GroupID: fallback.ID}}},
+			}
+			cache := &groupScopedSchedulerCache{fakeSchedulerCache: &fakeSchedulerCache{accounts: []*service.Account{&accounts[0], &accounts[1]}}}
+			groups := &groupMapRepo{groups: map[int64]*service.Group{source.ID: source, fallback.ID: fallback}}
+			snapshot := service.NewSchedulerSnapshotService(cache, nil, nil, groups, nil)
+			cfg := &config.Config{RunMode: config.RunModeSimple}
+			cfg.Gateway.ForceCodexCLI = tc.forceCodex
+			settings := service.NewSettingService(&oauthPendingFlowSettingRepoStub{values: map[string]string{
+				service.SettingKeyMinCodexVersion: "0.141.0",
+				service.SettingKeyMaxCodexVersion: "0.200.0",
+			}}, cfg)
+			upstream := &codexModelsFailoverHTTPUpstream{statuses: map[int64]int{
+				1: http.StatusServiceUnavailable,
+				2: http.StatusServiceUnavailable,
+			}}
+			gateway := service.NewOpenAIGatewayService(
+				codexModelsFailoverAccountRepo{accounts: accounts}, nil, nil, nil, nil, nil, nil, cfg,
+				snapshot, nil, nil, nil, nil, upstream, nil, nil, nil, nil, nil, nil, settings, nil,
+			)
+			handler := &OpenAIGatewayHandler{gatewayService: gateway}
+			recorder := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(recorder)
+			c.Request = httptest.NewRequest(http.MethodGet, "/v1/models?client_version=0.166.0", nil)
+			c.Request.Header.Set("User-Agent", tc.userAgent)
+			c.Request.Header.Set("originator", tc.originator)
+			setCodexGroupRoutingAuth(c, &service.APIKey{GroupID: &source.ID, Group: source})
+
+			handler.CodexModels(c)
+
+			if tc.wantError != "" {
+				require.Equal(t, http.StatusForbidden, recorder.Code, recorder.Body.String())
+				require.Contains(t, recorder.Body.String(), tc.wantError)
+				require.Empty(t, cache.queriedGroupIDs())
+				require.Empty(t, upstream.calls())
+				return
+			}
+			require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+			require.Equal(t, []string{tc.wantModel}, codexHandlerManifestSlugs(t, recorder))
+			require.Equal(t, []int64{tc.wantAccount}, upstream.calls())
+		})
+	}
+}
+
 func TestOpenAICodexGroupRoutingHTTP(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, endpoint := range []struct {
