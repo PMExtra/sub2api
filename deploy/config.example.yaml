@@ -548,6 +548,14 @@ gateway:
   # Stream keepalive interval (seconds), 0=disable
   # 流式 keepalive 间隔（秒），0=禁用
   stream_keepalive_interval: 10
+  # Start pinging a streaming client after waiting this many seconds for the upstream response
+  # headers (then every stream_keepalive_interval), so a CDN does not close the silent connection
+  # (Cloudflare 524). Keep it below the CDN timeout. The ping commits 200 SSE headers early, so
+  # upstream response headers are no longer forwarded and errors arrive as in-stream events. 0=disable
+  # 流式请求等待上游响应头超过该秒数后开始向客户端发送 ping（之后按 stream_keepalive_interval 间隔），
+  # 避免 CDN 因连接静默而断开（Cloudflare 524）；应小于 CDN 超时。ping 会提前提交 200 SSE 响应头，
+  # 之后上游响应头不再透传、错误改为流内事件。0=禁用
+  upstream_wait_ping_delay_seconds: 0
   # Image stream data interval timeout (seconds), 0=disable; independent from ordinary text streams
   # 图片流数据间隔超时（秒），0=禁用；独立于普通文本流式
   image_stream_data_interval_timeout: 900

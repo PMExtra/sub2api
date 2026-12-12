@@ -454,7 +454,7 @@ func (s *OpenAIGatewayService) ForwardAsAnthropic(
 				return nil, fmt.Errorf("build grok retry request: %w", err)
 			}
 		}
-		resp, err = s.doOpenAIUpstream(upstreamReq, proxyURL, account)
+		resp, err = s.doOpenAIUpstreamWithClientKeepalive(c, clientStream, anthropicUpstreamWaitPing, upstreamReq, proxyURL, account)
 		if err != nil {
 			return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, err, false)
 		}
@@ -1502,10 +1502,12 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 // writeAnthropicError writes an error response in Anthropic Messages API format.
 // Once the response is committed as SSE (keepalive pings went out), a bare JSON
 // body would be unreadable to the client's SSE parser, so the error is written
-// as an SSE error event instead.
+// as an SSE error event instead. That event is terminal, so the response is
+// marked committed and the handler does not append a second, generic error.
 func writeAnthropicError(c *gin.Context, statusCode int, errType, message string) {
 	MarkResponseCommitted(c)
-	if c.Writer.Written() && strings.HasPrefix(c.Writer.Header().Get("Content-Type"), "text/event-stream") {
+	if gatewaySSEStarted(c) {
+		MarkOpsStreamError(c, errType, message, statusCode)
 		if _, err := fmt.Fprint(c.Writer, buildAnthropicStreamErrorSSE(errType, message)); err == nil {
 			c.Writer.Flush()
 		}
