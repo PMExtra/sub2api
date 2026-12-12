@@ -16,7 +16,7 @@
           A ${{ formatAccountCost }}
         </span>
         <span
-          v-if="windowStats?.user_cost != null"
+          v-if="showUserCost && windowStats?.user_cost != null"
           class="rounded bg-gray-100 px-1.5 py-0.5 dark:bg-gray-800"
           :title="t('usage.userBilled')"
         >
@@ -57,6 +57,18 @@
       <span v-if="shouldShowResetTime" class="shrink-0 text-[10px] text-gray-400">
         {{ formatResetTime }}
       </span>
+
+      <!-- Consumption pace (used% / elapsed% of the window) -->
+      <span
+        v-if="paceDisplay"
+        data-test="consumption-pace"
+        :class="['inline-flex shrink-0 items-center gap-px whitespace-nowrap text-[10px] font-medium', paceDisplay.textClass]"
+        :title="paceDisplay.title"
+      >
+        <!-- ⋙ marks this as a speed, not a billing multiplier. -->
+        <span aria-hidden="true" class="leading-none">⋙</span>
+        <span data-test="consumption-pace-value">{{ paceDisplay.text }}</span>
+      </span>
     </div>
   </div>
 </template>
@@ -67,6 +79,7 @@ import { useIntervalFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import type { WindowStats } from '@/types'
 import { formatCompactNumber } from '@/utils/format'
+import { computeConsumptionPace, consumptionPaceEnabled, type PaceWindow } from '@/utils/consumptionPace'
 
 const props = withDefaults(
   defineProps<{
@@ -76,14 +89,17 @@ const props = withDefaults(
     resetsAt?: string | null
     color: 'indigo' | 'emerald' | 'purple' | 'amber'
     windowStats?: WindowStats | null
+    showUserCost?: boolean
     estimatedTotalCost?: number | null
     showNowWhenIdle?: boolean
     remainingCapacity?: boolean
     /** fixed: 最小宽度居中徽章；auto: 限宽截断左对齐（监控页组合标签） */
     labelWidth?: 'fixed' | 'auto'
     precisePercent?: boolean
+    /** Window length/start for the consumption pace; omit for local or simulated windows. */
+    paceWindow?: PaceWindow | null
   }>(),
-  { labelWidth: 'fixed' }
+  { labelWidth: 'fixed', showUserCost: true }
 )
 
 const { t } = useI18n()
@@ -224,6 +240,25 @@ const formatResetTime = computed(() => {
     return `${diffHours}h ${diffMins}m`
   } else {
     return `${diffMins}m`
+  }
+})
+
+// Consumption pace: ≤1.0 on track, up to 1.5 slightly fast, above that runs out early.
+const paceDisplay = computed(() => {
+  if (!consumptionPaceEnabled.value || props.utilizationUnknown || props.remainingCapacity) return null
+  const result = computeConsumptionPace(props.utilization, props.resetsAt, props.paceWindow, now.value)
+  if (!result) return null
+  const { pace, progress } = result
+  let textClass = 'text-green-600 dark:text-green-400'
+  if (pace > 1.5) textClass = 'text-red-600 dark:text-red-400'
+  else if (pace > 1) textClass = 'text-amber-600 dark:text-amber-400'
+  return {
+    text: pace.toFixed(1),
+    textClass,
+    title: t('admin.accounts.usageWindow.consumptionPaceTooltip', {
+      progress: (progress * 100).toFixed(1),
+      used: props.utilization.toFixed(1)
+    })
   }
 })
 

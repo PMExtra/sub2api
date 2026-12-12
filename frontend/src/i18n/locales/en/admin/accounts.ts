@@ -21,6 +21,20 @@ export default {
       dataActions: 'Data',
       toolActions: 'Tools',
       viewColumns: 'Columns',
+      displayOptions: 'Display',
+      hideUnavailable5hWindow: 'Auto-hide unavailable 5h window',
+      mergeColumnHint: 'Merge into the "{name}" column',
+      columnsPanel: {
+        preview: 'Header preview',
+        hint: 'Check to show · ↳ merges into the column on the left',
+        alwaysShown: 'Always shown',
+        unmerge: 'Unmerge',
+        count: '{visible} / {total} columns shown',
+        reset: 'Reset to default',
+        schedulerScoreCost: 'Heavy query'
+      },
+      loadFactorDefaultHint: 'Load factor not set; concurrency is used',
+      showConsumptionPace: 'Show consumption pace in usage windows',
       selectedCount: '{count} selected',
       dataExportConfirmMessage: 'The exported data contains sensitive account and proxy information. Store it securely.',
       dataExportConfirm: 'Confirm Export',
@@ -96,6 +110,13 @@ export default {
       schedulableEnabled: 'Scheduling enabled',
       schedulableDisabled: 'Scheduling disabled',
       failedToToggleSchedulable: 'Failed to toggle scheduling status',
+      loadFactorQuick: {
+        decrease: 'Decrease load factor',
+        increase: 'Increase load factor',
+        editHint: 'Click to edit. Leave blank or enter 0 to use the automatic value',
+        invalid: 'Enter an integer from 1 to 10000, or leave blank or enter 0 to use the automatic value',
+        failed: 'Failed to update load factor'
+      },
       priorityQuick: {
         raise: 'Raise priority (value -1)',
         lower: 'Lower priority (value +1)',
@@ -266,6 +287,7 @@ export default {
         capacity: 'Capacity',
         notes: 'Notes',
         priority: 'Priority',
+        loadFactor: 'Load Factor',
         billingRateMultiplier: 'Billing Rate',
         upstreamBillingRate: 'Upstream Declared Rate',
         weight: 'Weight',
@@ -273,6 +295,9 @@ export default {
         status: 'Status',
         schedulable: 'Schedulable',
         todayStats: 'Today Stats',
+        yesterdayStats: 'Yesterday’s Stats',
+        switchToTodayStats: 'Switch to today’s stats',
+        switchToYesterdayStats: 'Switch to yesterday’s stats',
         groups: 'Groups',
         usageWindows: 'Usage Windows',
         proxy: 'Proxy',
@@ -1774,6 +1799,7 @@ export default {
         noData: 'No usage data available for this account'
       },
       usageWindow: {
+        consumptionPaceTooltip: 'Consumption pace = quota used ÷ window elapsed ({used}% used, {progress}% elapsed). Above 1.0 the quota runs out before reset at the current rate.',
         statsTitle: '5-Hour Window Usage Statistics',
         statsTitleDaily: 'Daily Usage Statistics',
         geminiProDaily: 'Pro',

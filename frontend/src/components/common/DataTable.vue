@@ -1,5 +1,27 @@
 <template>
   <div v-if="!isDesktopViewport" class="space-y-3">
+    <div v-if="mobileSortOptions.length > 0" class="flex items-center gap-2" data-test="mobile-sort">
+      <label class="shrink-0 text-xs text-gray-500 dark:text-gray-400" for="data-table-mobile-sort">{{ t('common.sortBy') }}</label>
+      <select
+        id="data-table-mobile-sort"
+        class="input h-9 min-w-0 flex-1 py-1 text-sm"
+        :value="sortKey"
+        @change="handleMobileSortKey(($event.target as HTMLSelectElement).value)"
+      >
+        <option v-if="!sortKey" value="" disabled>{{ t('common.sortBy') }}</option>
+        <option v-for="option in mobileSortOptions" :key="option.key" :value="option.key">{{ option.label }}</option>
+      </select>
+      <button
+        type="button"
+        class="btn btn-secondary h-9 shrink-0 px-3 text-sm"
+        :disabled="!sortKey"
+        :aria-label="t('common.sortToggleOrder')"
+        data-test="mobile-sort-order"
+        @click="toggleMobileSortOrder"
+      >
+        {{ t(sortOrder === 'desc' ? 'common.sortDesc' : 'common.sortAsc') }}
+      </button>
+    </div>
     <template v-if="loading">
       <div v-for="i in 5" :key="i" class="rounded-lg border border-gray-200 bg-white p-4 dark:border-dark-700 dark:bg-dark-900">
         <div class="space-y-3">
@@ -101,7 +123,7 @@
   >
     <table class="w-full min-w-max divide-y divide-gray-200 dark:divide-dark-700">
       <thead class="table-header bg-gray-50 dark:bg-dark-800">
-        <tr>
+        <tr ref="headerRowRef">
           <th
             v-if="selectable"
             scope="col"
@@ -121,47 +143,52 @@
             v-for="(column, index) in columns"
             :key="column.key"
             scope="col"
-            :aria-sort="column.sortable ? getColumnAriaSort(column.key) : undefined"
+            :aria-sort="getHeaderAriaSort(column)"
             :class="[
               'sticky-header-cell py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-dark-400',
               getAdaptivePaddingClass(),
-              { 'cursor-pointer hover:bg-gray-100 dark:hover:bg-dark-700': column.sortable },
               getStickyColumnClass(column, index),
               column.class
             ]"
-            @click="column.sortable && handleSort(column.key)"
+            :style="getStickyColumnStyle(index)"
           >
-            <div :class="['flex items-center space-x-1', getHeaderContentAlignmentClass(column)]">
-              <slot
-                :name="`header-${column.key}`"
-                :column="column"
-                :sort-key="sortKey"
-                :sort-order="sortOrder"
-              >
-                <span>{{ column.label }}</span>
-              </slot>
-              <span
-                v-if="column.sortable"
-                class="inline-flex h-5 w-4 flex-col items-center justify-center"
-                aria-hidden="true"
-              >
-                <svg
-                  class="h-2.5 w-2.5"
-                  :class="getSortIndicatorClass(column.key, 'asc')"
-                  fill="currentColor"
-                  viewBox="0 0 10 10"
+            <div
+              :class="['flex items-center gap-0.5', getHeaderContentAlignmentClass(column)]"
+              :data-test="column.parts ? 'merged-header' : undefined"
+            >
+              <template v-for="(part, partIndex) in column.parts ?? [column]" :key="part.key">
+                <span
+                  v-if="partIndex > 0"
+                  class="px-1 text-gray-400 dark:text-gray-500"
+                  aria-hidden="true"
+                >·</span>
+                <DataTableSortButton
+                  v-if="part.sortable"
+                  :sort-key="part.key"
+                  :order="sortKey === part.key ? sortOrder : null"
+                  :title="getSortActionTitle(part.key)"
+                  @sort="handleSort(part.key)"
                 >
-                  <path d="M5 2L1.5 6.5h7L5 2z" />
-                </svg>
-                <svg
-                  class="-mt-0.5 h-2.5 w-2.5"
-                  :class="getSortIndicatorClass(column.key, 'desc')"
-                  fill="currentColor"
-                  viewBox="0 0 10 10"
-                >
-                  <path d="M5 8L1.5 3.5h7L5 8z" />
-                </svg>
-              </span>
+                  <slot
+                    :name="`header-${part.key}`"
+                    :column="part"
+                    :sort-key="sortKey"
+                    :sort-order="sortOrder"
+                  >
+                    <span>{{ part.label }}</span>
+                  </slot>
+                </DataTableSortButton>
+                <span v-else>
+                  <slot
+                    :name="`header-${part.key}`"
+                    :column="part"
+                    :sort-key="sortKey"
+                    :sort-order="sortOrder"
+                  >{{ part.label }}</slot>
+                </span>
+                <!-- Interactive extras (help tooltips) stay outside the sort button. -->
+                <slot :name="`header-extra-${part.key}`" :column="part" />
+              </template>
             </div>
           </th>
         </tr>
@@ -240,8 +267,39 @@
                 getStickyColumnClass(column, colIndex),
                 column.class
               ]"
+              :style="getStickyColumnStyle(colIndex)"
             >
-              <slot :name="`cell-${column.key}`"
+              <div v-if="column.parts" class="flex flex-col items-start gap-1.5" data-test="merged-cell">
+                <div
+                  v-for="part in column.parts"
+                  :key="part.key"
+                  :data-field="part.key"
+                  :class="part.mergedIcon ? 'flex items-center gap-1.5' : ''"
+                >
+                  <HelpTooltip v-if="part.mergedIcon" :content="part.label" width-class="w-max" class="shrink-0">
+                    <template #trigger>
+                      <span
+                        class="inline-flex text-gray-400 dark:text-gray-500"
+                        :aria-label="part.label"
+                        role="img"
+                        :data-merged-icon="part.mergedIcon"
+                      >
+                        <Icon :name="part.mergedIcon as any" size="sm" />
+                      </span>
+                    </template>
+                  </HelpTooltip>
+                  <slot :name="`cell-${part.key}`"
+                        :row="item.row"
+                        :value="item.row[part.key]"
+                        :expanded="actionsExpanded">
+                    {{ part.formatter
+                       ? part.formatter(item.row[part.key], item.row)
+                       : item.row[part.key] }}
+                  </slot>
+                </div>
+              </div>
+              <slot v-else
+                    :name="`cell-${column.key}`"
                     :row="item.row"
                     :value="item.row[column.key]"
                     :expanded="actionsExpanded">
@@ -264,6 +322,8 @@
 
 <script setup lang="ts">
 import { computed, ref, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import DataTableSortButton from './DataTableSortButton.vue'
+import HelpTooltip from './HelpTooltip.vue'
 import { useVirtualizer, observeElementRect as observeElementRectDefault } from '@tanstack/vue-virtual'
 import { useI18n } from 'vue-i18n'
 import type { Column } from './types'
@@ -417,6 +477,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  stickyHeaderObserver?.disconnect()
   detachDesktopTableTracking()
   if (desktopViewportMediaQuery && desktopViewportListener) {
     if (typeof desktopViewportMediaQuery.removeEventListener === 'function') {
@@ -434,6 +495,11 @@ interface Props {
   data: any[]
   loading?: boolean
   stickyFirstColumn?: boolean
+  /**
+   * How many data columns stay pinned on the left (after the select column, if any).
+   * Only used with stickyFirstColumn; columns past the first are offset by measuring the header.
+   */
+  stickyLeadingColumns?: number
   stickyActionsColumn?: boolean
   expandableActions?: boolean
   actionsCount?: number // 操作按钮总数，用于判断是否需要展开功能
@@ -476,6 +542,7 @@ interface Props {
 const props = withDefaults(defineProps<Props>(), {
   loading: false,
   stickyFirstColumn: true,
+  stickyLeadingColumns: 1,
   stickyActionsColumn: true,
   expandableActions: true,
   defaultSortOrder: 'asc',
@@ -501,7 +568,13 @@ const collator = new Intl.Collator(undefined, {
 const getSortableKeys = () => {
   const keys = new Set<string>()
   for (const col of props.columns) {
-    if (col.sortable) keys.add(col.key)
+    if (col.parts) {
+      for (const part of col.parts) {
+        if (part.sortable) keys.add(part.key)
+      }
+    } else if (col.sortable) {
+      keys.add(col.key)
+    }
   }
   return keys
 }
@@ -555,15 +628,19 @@ const applySortState = (state: PersistedSortState | null) => {
   sortOrder.value = state.order
 }
 
-const getSortIndicatorClass = (key: string, order: 'asc' | 'desc') => {
-  return sortKey.value === key && sortOrder.value === order
-    ? 'text-primary-600 dark:text-primary-400'
-    : 'text-gray-300 transition-colors dark:text-dark-500'
-}
-
 const getColumnAriaSort = (key: string) => {
   if (sortKey.value !== key) return 'none'
   return sortOrder.value === 'asc' ? 'ascending' : 'descending'
+}
+
+const getHeaderAriaSort = (column: Column) => {
+  if (column.parts) {
+    const sortableParts = column.parts.filter((part) => part.sortable)
+    if (sortableParts.length === 0) return undefined
+    const active = sortableParts.find((part) => part.key === sortKey.value)
+    return active ? getColumnAriaSort(active.key) : 'none'
+  }
+  return column.sortable ? getColumnAriaSort(column.key) : undefined
 }
 
 const getHeaderContentAlignmentClass = (column: Column) => {
@@ -634,9 +711,21 @@ const resolveStableRowKey = (row: any): string | number | undefined => {
 
 const resolveRowKey = (row: any, index: number) => resolveStableRowKey(row) ?? index
 
-const dataColumns = computed(() => props.columns.filter((column) => column.key !== 'actions'))
+// Mobile cards list fields one per line, so merged columns are flattened back into their parts.
+const dataColumns = computed(() =>
+  props.columns
+    .flatMap((column) => column.parts ?? [column])
+    .filter((column) => column.key !== 'actions')
+)
 const columnsSignature = computed(() =>
-  props.columns.map((column) => `${column.key}:${column.sortable ? '1' : '0'}`).join('|')
+  props.columns
+    .map((column) => {
+      const parts = column.parts
+        ? `[${column.parts.map((part) => `${part.key}:${part.sortable ? '1' : '0'}`).join(',')}]`
+        : ''
+      return `${column.key}:${column.sortable ? '1' : '0'}${parts}`
+    })
+    .join('|')
 )
 
 watch(
@@ -668,22 +757,37 @@ watch(actionsExpanded, async () => {
   checkScrollable()
 })
 
-const handleSort = (key: string) => {
-  let newOrder: 'asc' | 'desc' = 'asc'
-  if (sortKey.value === key) {
-    newOrder = sortOrder.value === 'asc' ? 'desc' : 'asc'
-  }
+const flipOrder = (order: 'asc' | 'desc'): 'asc' | 'desc' => (order === 'asc' ? 'desc' : 'asc')
 
-  if (props.serverSideSort) {
-    // Server-side sort mode: emit event and update internal state for UI feedback
-    sortKey.value = key
-    sortOrder.value = newOrder
-    emit('sort', key, newOrder)
-  } else {
-    // Client-side sort mode: just update internal state
-    sortKey.value = key
-    sortOrder.value = newOrder
-  }
+const findSortableColumn = (key: string) =>
+  props.columns.flatMap(column => column.parts ?? [column]).find(column => column.key === key && column.sortable)
+
+const firstOrderOf = (key: string): 'asc' | 'desc' => findSortableColumn(key)?.sortFirstOrder ?? 'asc'
+
+/** A new column starts with its first order (asc unless sortFirstOrder says otherwise); the active one flips. */
+const nextSortState = (key: string): PersistedSortState =>
+  sortKey.value === key ? { key, order: flipOrder(sortOrder.value) } : { key, order: firstOrderOf(key) }
+
+const setSortState = (state: PersistedSortState) => {
+  if (sortKey.value === state.key && sortOrder.value === state.order) return
+  sortKey.value = state.key
+  sortOrder.value = state.order
+  // Server-side sort mode: the parent reloads; client-side mode sorts locally.
+  if (props.serverSideSort) emit('sort', state.key, state.order)
+}
+
+const handleSort = (key: string) => setSortState(nextSortState(key))
+
+const getSortActionTitle = (key: string) =>
+  t(nextSortState(key).order === 'asc' ? 'common.sortClickAsc' : 'common.sortClickDesc')
+
+// Mobile cards have no header, so they get a field + direction picker instead.
+const mobileSortOptions = computed(() => dataColumns.value.filter(column => column.sortable))
+const handleMobileSortKey = (key: string) => {
+  if (key) setSortState({ key, order: firstOrderOf(key) })
+}
+const toggleMobileSortOrder = () => {
+  if (sortKey.value) setSortState({ key: sortKey.value, order: flipOrder(sortOrder.value) })
 }
 
 const sortedData = computed(() => {
@@ -852,6 +956,65 @@ const hasSelectColumn = computed(() => {
   return props.columns.length > 0 && props.columns[0].key === 'select'
 })
 
+// Leading pinned columns beyond the first data column; their left offset is measured.
+const isExtraStickyColumn = (index: number) => {
+  if (!props.stickyFirstColumn) return false
+  const firstData = hasSelectColumn.value ? 1 : 0
+  const lead = Math.max(1, props.stickyLeadingColumns)
+  return index > firstData && index < firstData + lead
+}
+
+// With several pinned columns every one after the first is offset by measured widths, so the
+// fixed --select-col-width cannot leave a gap when the select column renders wider.
+const isMeasuredStickyColumn = (index: number) =>
+  props.stickyFirstColumn && props.stickyLeadingColumns > 1 && index > 0 && index < stickyLeadingEnd()
+
+const headerRowRef = ref<HTMLTableRowElement | null>(null)
+const stickyLeftOffsets = ref<Record<number, number>>({})
+let stickyHeaderObserver: ResizeObserver | null = null
+
+const stickyLeadingEnd = () => (hasSelectColumn.value ? 1 : 0) + Math.max(1, props.stickyLeadingColumns)
+
+const measureStickyOffsets = () => {
+  const row = headerRowRef.value
+  if (!row) return
+  const cells = Array.from(row.children) as HTMLElement[]
+  const domShift = props.selectable ? 1 : 0
+  const next: Record<number, number> = {}
+  let left = 0
+  const end = Math.min(stickyLeadingEnd(), props.columns.length)
+  for (let index = 0; index < end; index++) {
+    const cell = cells[index + domShift]
+    if (!cell) break
+    if (isMeasuredStickyColumn(index)) next[index] = left
+    left += cell.getBoundingClientRect().width
+  }
+  stickyLeftOffsets.value = next
+}
+
+const observeStickyHeader = () => {
+  stickyHeaderObserver?.disconnect()
+  stickyHeaderObserver = null
+  if (!props.stickyFirstColumn || props.stickyLeadingColumns <= 1) {
+    stickyLeftOffsets.value = {}
+    return
+  }
+  nextTick(() => {
+    measureStickyOffsets()
+    const row = headerRowRef.value
+    if (!row || typeof ResizeObserver === 'undefined') return
+    stickyHeaderObserver = new ResizeObserver(() => measureStickyOffsets())
+    const domShift = props.selectable ? 1 : 0
+    Array.from(row.children).slice(0, stickyLeadingEnd() + domShift).forEach((cell) => stickyHeaderObserver?.observe(cell))
+  })
+}
+
+const getStickyColumnStyle = (index: number) => {
+  if (!isMeasuredStickyColumn(index)) return undefined
+  const left = stickyLeftOffsets.value[index]
+  return left == null ? undefined : { left: `${left}px` }
+}
+
 // 生成固定列的 CSS 类
 const getStickyColumnClass = (column: Column, index: number) => {
   const classes: string[] = []
@@ -869,6 +1032,9 @@ const getStickyColumnClass = (column: Column, index: number) => {
       if (index === 0) {
         classes.push('sticky-col sticky-col-left')
       }
+    }
+    if (isExtraStickyColumn(index)) {
+      classes.push('sticky-col')
     }
   }
 
@@ -899,7 +1065,13 @@ const getAdaptivePaddingClass = () => {
 // Init + keep persisted sort state consistent with current columns
 const didInitSort = ref(false)
 
+watch(
+  () => [columnsSignature.value, props.stickyLeadingColumns, props.stickyFirstColumn, isDesktopViewport.value],
+  () => observeStickyHeader()
+)
+
 onMounted(() => {
+  observeStickyHeader()
   const initial = resolveInitialSortState()
   applySortState(initial)
   didInitSort.value = true
