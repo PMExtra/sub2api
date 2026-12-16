@@ -669,6 +669,9 @@ export default {
       openai: {
         baseUrlHint: 'Leave default for official OpenAI API',
         apiKeyHint: 'Your OpenAI API Key',
+        userAgent: 'Custom User-Agent (UA)',
+        userAgentHint: 'Leave blank to restore the default UA. Codex identity settings may override the UA and version.',
+        bulkUserAgentHint: 'Check to replace the UA for all targeted accounts. Leave blank to restore the default. Exclude shadow accounts first.',
         oauthPassthrough: 'Auto passthrough (auth only)',
         oauthPassthroughDesc:
           'When enabled, this OpenAI account uses automatic passthrough: the gateway forwards request/response as-is and only swaps auth, while keeping billing/concurrency/audit and necessary safety filtering.',

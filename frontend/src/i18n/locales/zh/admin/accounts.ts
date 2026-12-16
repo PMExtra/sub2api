@@ -799,6 +799,9 @@ export default {
       openai: {
         baseUrlHint: '留空使用官方 OpenAI API',
         apiKeyHint: '您的 OpenAI API Key',
+        userAgent: '自定义 User-Agent（UA）',
+        userAgentHint: '留空恢复默认 UA。后端可能会根据 Codex 身份设置调整 UA 和版本号。',
+        bulkUserAgentHint: '勾选后将覆盖所有目标账号的 UA，留空则恢复默认值。请先排除影子账号。',
         oauthPassthrough: '自动透传（仅替换认证）',
         oauthPassthroughDesc:
           '开启后，该 OpenAI 账号将自动透传请求与响应，仅替换认证并保留计费/并发/审计及必要安全过滤；如遇兼容性问题可随时关闭回滚。',
