@@ -1259,6 +1259,7 @@ export default {
 	  },
       // Quota control (Anthropic OAuth/SetupToken only)
       quotaControl: {
+        invalidLimit: '请为「{label}」的各项填写正整数。',
         title: '配额控制',
         hint: '配置费用窗口、会话限制、客户端亲和等调度控制。',
         windowCost: {
