@@ -1441,6 +1441,60 @@
         </div>
       </div>
 
+      <template v-if="allAnthropicOAuthOrSetupToken">
+        <div
+          v-for="control in quotaControls"
+          :key="control.id"
+          class="border-t border-gray-200 pt-4 dark:border-dark-600"
+        >
+          <div class="mb-3 flex items-center justify-between">
+            <label :for="`bulk-edit-${control.id}-enabled`" class="input-label mb-0">
+              {{ t(`admin.accounts.quotaControl.${control.key}.label`) }}
+            </label>
+            <input
+              :id="`bulk-edit-${control.id}-enabled`"
+              v-model="control.selected"
+              type="checkbox"
+              class="rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+            />
+          </div>
+          <fieldset :disabled="!control.selected" :class="{ 'opacity-50': !control.selected }">
+            <div class="flex items-center justify-between gap-3">
+              <span class="text-sm text-gray-700 dark:text-gray-300">
+                {{ t(`admin.accounts.quotaControl.${control.key}.hint`) }}
+              </span>
+              <Toggle
+                :id="`bulk-edit-${control.id}-toggle`"
+                v-model="control.enabled"
+                :aria-label="t(`admin.accounts.quotaControl.${control.key}.label`)"
+              />
+            </div>
+            <div v-if="control.enabled" class="mt-3 grid grid-cols-2 gap-4">
+              <div v-for="field in control.fields" :key="field.name">
+                <label :for="`bulk-edit-${field.name}`" class="input-label">
+                  {{ t(`admin.accounts.quotaControl.${control.key}.${field.key}`) }}
+                  <span v-if="control.key === 'windowCost'">($)</span>
+                  <span v-else-if="field.key === 'idleTimeout'">({{ t('common.minutes') }})</span>
+                </label>
+                <input
+                  :id="`bulk-edit-${field.name}`"
+                  v-model.number="field.value"
+                  class="input"
+                  type="number"
+                  min="1"
+                  step="1"
+                  required
+                  :placeholder="t(`admin.accounts.quotaControl.${control.key}.${field.key}Placeholder`)"
+                />
+                <p class="input-hint">
+                  {{ t(`admin.accounts.quotaControl.${control.key}.${field.key}Hint`) }}
+                </p>
+              </div>
+            </div>
+          </fieldset>
+        </div>
+      </template>
+
       <!-- RPM Limit (仅全部为 Anthropic OAuth/SetupToken 时显示) -->
       <div v-if="allAnthropicOAuthOrSetupToken" class="border-t border-gray-200 pt-4 dark:border-dark-600">
         <div class="mb-3 flex items-center justify-between">
@@ -1660,6 +1714,7 @@ import type {
   OpenAIEndpointCapability,
   OpenAIResponsesMode
 } from '@/types'
+import Toggle from '@/components/common/Toggle.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Select from '@/components/common/Select.vue'
@@ -1804,11 +1859,12 @@ const allHeaderOverrideCapable = computed(() => {
   )
 })
 
-// 是否全部为 Anthropic OAuth/SetupToken（RPM 配置仅在此条件下显示）
+// 费用窗口、会话数量和 RPM 仅适用于 Anthropic OAuth/SetupToken
 const allAnthropicOAuthOrSetupToken = computed(() => {
   return (
     targetSelectedPlatforms.value.length === 1 &&
     targetSelectedPlatforms.value[0] === 'anthropic' &&
+    targetSelectedTypes.value.length > 0 &&
     targetSelectedTypes.value.every(t => t === 'oauth' || t === 'setup-token')
   )
 })
@@ -1869,6 +1925,36 @@ const enableCodexCLIOnly = ref(false)
 const enableCodexCLIOnlyAppServer = ref(false)
 const enableOpenAICompactMode = ref(false)
 const enableOpenAICompactModelMapping = ref(false)
+function createQuotaControls() {
+  return [
+    {
+      id: 'window-cost',
+      key: 'windowCost',
+      selected: false,
+      enabled: false,
+      fields: [
+        { key: 'limit', name: 'window_cost_limit', value: null as number | null },
+        { key: 'stickyReserve', name: 'window_cost_sticky_reserve', value: 10 }
+      ]
+    },
+    {
+      id: 'session-limit',
+      key: 'sessionLimit',
+      selected: false,
+      enabled: false,
+      fields: [
+        { key: 'maxSessions', name: 'max_sessions', value: null as number | null },
+        { key: 'idleTimeout', name: 'session_idle_timeout_minutes', value: 5 }
+      ]
+    }
+  ]
+}
+
+const quotaControls = ref(createQuotaControls())
+const selectedQuotaControls = computed(() =>
+  allAnthropicOAuthOrSetupToken.value ? quotaControls.value.filter(control => control.selected) : []
+)
+
 const enableRpmLimit = ref(false)
 
 // State - field values
@@ -2394,6 +2480,14 @@ const buildUpdatePayload = (): Record<string, unknown> | null => {
     credentialsChanged = true
   }
 
+  // 批量接口合并 extra，关闭时需覆盖旧值。
+  for (const control of selectedQuotaControls.value) {
+    const extra = ensureExtra()
+    for (const field of control.fields) {
+      extra[field.name] = control.enabled ? field.value : 0
+    }
+  }
+
   // RPM limit settings (写入 extra 字段)
   if (enableRpmLimit.value) {
     const extra = ensureExtra()
@@ -2504,12 +2598,22 @@ const handleSubmit = async () => {
     enableCodexFingerprintMode.value ||
     enableOpenAICompactMode.value ||
     enableOpenAICompactModelMapping.value ||
+    selectedQuotaControls.value.length > 0 ||
     enableRpmLimit.value ||
     userMsgQueueMode.value !== null
 
   if (!hasAnyFieldEnabled) {
     appStore.showError(t('admin.accounts.bulkEdit.noFieldsSelected'))
     return
+  }
+
+  for (const control of selectedQuotaControls.value) {
+    if (control.enabled && control.fields.some(({ value }) => !Number.isInteger(value) || Number(value) < 1)) {
+      appStore.showError(t('admin.accounts.quotaControl.invalidLimit', {
+        label: t(`admin.accounts.quotaControl.${control.key}.label`)
+      }))
+      return
+    }
   }
 
   // base_url 现在也会作用于 Grok OAuth 订阅账号的转发端点；坏值会让请求期
@@ -2663,6 +2767,7 @@ watch(
       codexFingerprintMode.value = 'off'
       enableOpenAICompactMode.value = false
       enableOpenAICompactModelMapping.value = false
+      quotaControls.value = createQuotaControls()
       enableRpmLimit.value = false
 
       // Reset all values
