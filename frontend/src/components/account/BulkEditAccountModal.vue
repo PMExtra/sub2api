@@ -1162,6 +1162,33 @@
         </div>
       </div>
 
+      <div v-if="allOpenAIOAuthOnly" class="border-t border-gray-200 pt-4 dark:border-dark-600">
+        <div class="mb-3 flex items-center justify-between">
+          <label for="bulk-edit-openai-user-agent-enabled" class="input-label mb-0">
+            {{ t('admin.accounts.openai.userAgent') }}
+          </label>
+          <input
+            id="bulk-edit-openai-user-agent-enabled"
+            v-model="enableOpenAIUserAgent"
+            type="checkbox"
+            class="rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+          />
+        </div>
+        <input
+          id="bulk-edit-openai-user-agent"
+          v-model="openaiUserAgent"
+          :disabled="!enableOpenAIUserAgent"
+          :aria-label="t('admin.accounts.openai.userAgent')"
+          type="text"
+          class="input disabled:opacity-50"
+          spellcheck="false"
+          placeholder="codex_cli_rs/0.125.0 (Ubuntu 22.4.0; x86_64) xterm-256color"
+        />
+        <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+          {{ t('admin.accounts.openai.bulkUserAgentHint') }}
+        </p>
+      </div>
+
       <!-- Upstream billing auto probe (any API-key platform) -->
       <div v-if="allBillingProbeCapable" class="border-t border-gray-200 pt-4 dark:border-dark-600">
         <div class="mb-3 flex items-center justify-between">
@@ -1750,7 +1777,7 @@ const allOpenAIOAuth = computed(() => {
   )
 })
 
-// 严格 OAuth（不含 setup-token）：namespace 摊平兼容开关只对 OAuth 账号生效
+// 严格 OAuth（不含 setup-token）
 const allOpenAIOAuthOnly = computed(() => {
   return (
     targetSelectedPlatforms.value.length === 1 &&
@@ -1843,6 +1870,8 @@ const enableStatus = ref(false)
 const enableGroups = ref(false)
 const enableOpenAIPassthrough = ref(false)
 const enableOpenAIPassthroughModelFilter = ref(false)
+const enableOpenAIUserAgent = ref(false)
+const openaiUserAgent = ref('')
 const enableOpenAIFlattenNamespaces = ref(false)
 const enableOpenAILongContextBilling = ref(false)
 const enableOpenAIIgnoreDefaultServiceTierDowngrade = ref(false)
@@ -2170,6 +2199,11 @@ const buildUpdatePayload = (): Record<string, unknown> | null => {
     updates.group_ids = groupIds.value
   }
 
+  if (enableOpenAIUserAgent.value && allOpenAIOAuthOnly.value) {
+    credentials.user_agent = openaiUserAgent.value.trim()
+    credentialsChanged = true
+  }
+
   if (enableBaseUrl.value) {
     const baseUrlValue = baseUrl.value.trim()
     if (baseUrlValue) {
@@ -2446,6 +2480,7 @@ const handleSubmit = async () => {
     enableBaseUrl.value ||
     enableOpenAIPassthrough.value ||
     (enableOpenAIPassthroughModelFilter.value && allOpenAIPassthroughCapable.value) ||
+    (enableOpenAIUserAgent.value && allOpenAIOAuthOnly.value) ||
     enableOpenAIFlattenNamespaces.value ||
     (enableOpenAILongContextBilling.value && allOpenAIPassthroughCapable.value) ||
     (enableOpenAIIgnoreDefaultServiceTierDowngrade.value && allOpenAIAPIKey.value) ||
@@ -2614,6 +2649,8 @@ watch(
       enableGroups.value = false
       enableOpenAIPassthrough.value = false
       enableOpenAIPassthroughModelFilter.value = false
+      enableOpenAIUserAgent.value = false
+      openaiUserAgent.value = ''
       enableOpenAIFlattenNamespaces.value = false
       enableOpenAILongContextBilling.value = false
       enableOpenAIIgnoreDefaultServiceTierDowngrade.value = false
