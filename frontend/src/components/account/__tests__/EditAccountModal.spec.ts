@@ -338,6 +338,29 @@ describe('EditAccountModal', () => {
 
   afterEach(() => vi.useRealTimers())
 
+  it.each(['  codex_cli_rs/0.125.0  ', '  '])('loads and saves the OAuth User-Agent %j', async (value) => {
+    const account = buildOpenAIOAuthParentAccount()
+    account.credentials.user_agent = 'previous'
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+    const wrapper = mountModal(account)
+    const input = wrapper.get<HTMLInputElement>('#edit-openai-user-agent')
+    expect(input.element.value).toBe('previous')
+    await input.setValue(value)
+    await wrapper.get('#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock.mock.calls[0]?.[1]?.credentials).toMatchObject({
+      user_agent: value.trim(),
+      access_token: 'oauth-token'
+    })
+  })
+
+  it('hides the User-Agent field outside OpenAI OAuth parent accounts', () => {
+    for (const account of [buildAccount(), buildOpenAISetupTokenAccount(), buildOpenAISparkShadowAccount()]) {
+      expect(mountModal(account).find('#edit-openai-user-agent').exists()).toBe(false)
+    }
+  })
+
   it('uses the saved connection until the administrator changes the upstream', async () => {
     const account = buildAccount()
     account.notes = 'local notes'
