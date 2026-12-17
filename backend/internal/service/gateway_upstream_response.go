@@ -652,8 +652,11 @@ func gatewaySSEStarted(c *gin.Context) bool {
 	return c.Writer.Written() && strings.HasPrefix(strings.ToLower(c.Writer.Header().Get("Content-Type")), "text/event-stream")
 }
 
-// A concurrency or user-message queue may have already flushed a keepalive.
-// In that case the HTTP status is fixed, and a JSON body would be lost by SSE clients.
+// A concurrency or user-message queue, or the upstream-wait keepalive, may have
+// already flushed a ping. In that case the HTTP status is fixed, and a JSON body
+// would be lost by SSE clients. The SSE error event is the terminal event, so the
+// response is marked committed and the handler does not append its generic
+// fallback error after it.
 func writeGatewayErrorResponse(c *gin.Context, status int, errType, message string) {
 	payload := gin.H{
 		"type": "error",
@@ -663,6 +666,7 @@ func writeGatewayErrorResponse(c *gin.Context, status int, errType, message stri
 		},
 	}
 	if gatewaySSEStarted(c) {
+		MarkResponseCommitted(c)
 		MarkOpsStreamError(c, errType, message, status)
 		c.SSEvent("error", payload)
 		c.Writer.Flush()
@@ -1194,7 +1198,8 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 				// 默认 *net.OpError 的 Error() 会泄露内部 IP/端口和上游地址。完整 ev.err
 				// 仅在下方 LegacyPrintf 内部日志中保留供运维诊断。
 				disconnectMsg := "upstream stream disconnected: " + sanitizeStreamError(ev.err)
-				if !c.Writer.Written() {
+				// Pings written while waiting for the upstream headers are not output.
+				if OpenAICompactKeepaliveAdjustedWrittenSize(c) < 0 {
 					logger.LegacyPrintf("service.gateway", "Upstream stream read error before any client output (account=%d), failing over: %v", account.ID, ev.err)
 					body, _ := json.Marshal(map[string]any{
 						"type": "error",
