@@ -149,6 +149,49 @@ describe('BulkEditAccountModal', () => {
     expect(wrapper.text()).not.toContain('GPT-5.3 Codex Spark')
   })
 
+  it.each(['modelMapping', 'modelWhitelist'])('从 %s 提交时同时保留白名单和映射', async (tab) => {
+    const wrapper = mountModal({ selectedPlatforms: ['anthropic'] })
+    await wrapper.get('#bulk-edit-model-restriction-enabled').setValue(true)
+    wrapper.getComponent(ModelWhitelistSelector).vm.$emit('update:modelValue', ['direct'])
+    const click = (key: string) =>
+      wrapper.findAll('button').find(btn => btn.text().includes('admin.accounts.' + key))!.trigger('click')
+    await click('modelMapping')
+    await click('addMapping')
+    await wrapper.get('input[placeholder="admin.accounts.requestModel"]').setValue('alias')
+    await wrapper.get('input[placeholder="admin.accounts.actualModel"]').setValue('target')
+    await click(tab)
+    await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(adminAPI.accounts.bulkUpdate).toHaveBeenCalledWith([1, 2], {
+      credentials: { model_mapping: { direct: 'direct', alias: 'target' } }
+    })
+  })
+
+  it('复制粘贴完整模型限制，遇到无效行时保留原配置', async () => {
+    const wrapper = mountModal({ selectedPlatforms: ['anthropic'] })
+    await wrapper.get('#bulk-edit-model-restriction-enabled').setValue(true)
+    wrapper.getComponent(ModelWhitelistSelector).vm.$emit('update:modelValue', ['old'])
+    const readText = vi.fn()
+      .mockResolvedValueOnce('direct\tdirect\r\nalias*\ttarget\r\n')
+      .mockResolvedValueOnce('other\tother\ninvalid')
+    const writeText = vi.fn()
+    vi.stubGlobal('navigator', { clipboard: { readText, writeText } })
+    vi.stubGlobal('isSecureContext', true)
+    try {
+      const paste = wrapper.get('[aria-label="admin.accounts.pasteModelRestriction"]')
+      await paste.trigger('click')
+      await flushPromises()
+      expect(wrapper.getComponent(ModelWhitelistSelector).props('modelValue')).toEqual(['direct'])
+      await paste.trigger('click')
+      await flushPromises()
+      expect(showError).toHaveBeenCalledWith('admin.accounts.invalidModelClipboard')
+      await wrapper.get('[aria-label="admin.accounts.copyModelRestriction"]').trigger('click')
+      expect(writeText).toHaveBeenCalledWith('direct\tdirect\nalias*\ttarget')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('仅勾选模型限制且白名单留空时，应提交空 model_mapping 以支持所有模型', async () => {
     const wrapper = mountModal({
       selectedPlatforms: ['anthropic'],
