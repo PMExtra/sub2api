@@ -1111,6 +1111,77 @@ describe('BulkEditAccountModal', () => {
     })
   })
 
+  describe('Claude 配额批量编辑', () => {
+    const targets = { selectedPlatforms: ['anthropic'], selectedTypes: ['oauth'] }
+
+    it('同时启用费用窗口和会话限制，保留其他 extra 设置', async () => {
+      const wrapper = mountModal(targets)
+      for (const id of ['window-cost', 'session-limit']) {
+        await wrapper.get(`#bulk-edit-${id}-enabled`).setValue(true)
+        await wrapper.get(`#bulk-edit-${id}-toggle`).trigger('click')
+      }
+      expect(wrapper.get<HTMLInputElement>('#bulk-edit-window_cost_sticky_reserve').element.value).toBe('10')
+      expect(wrapper.get<HTMLInputElement>('#bulk-edit-session_idle_timeout_minutes').element.value).toBe('5')
+      await wrapper.get('#bulk-edit-window_cost_limit').setValue('50')
+      await wrapper.get('#bulk-edit-window_cost_sticky_reserve').setValue('8')
+      await wrapper.get('#bulk-edit-max_sessions').setValue('3')
+      await wrapper.get('#bulk-edit-session_idle_timeout_minutes').setValue('15')
+      await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
+      await flushPromises()
+      expect(adminAPI.accounts.bulkUpdate).toHaveBeenCalledWith([1, 2], {
+        extra: {
+          window_cost_limit: 50,
+          window_cost_sticky_reserve: 8,
+          max_sessions: 3,
+          session_idle_timeout_minutes: 15
+        }
+      })
+    })
+
+    it.each([
+      ['window-cost', { window_cost_limit: 0, window_cost_sticky_reserve: 0 }],
+      ['session-limit', { max_sessions: 0, session_idle_timeout_minutes: 0 }]
+    ] as const)('按筛选结果单独关闭 %s，重新打开后重置勾选', async (id, extra) => {
+      const filters = { platform: 'anthropic', type: 'oauth' }
+      const wrapper = mountModal({
+        accountIds: [],
+        target: { ...targets, mode: 'filtered', filters, previewCount: 3 }
+      })
+      const selector = `#bulk-edit-${id}-enabled`
+      await wrapper.get(selector).setValue(true)
+      await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
+      await flushPromises()
+      expect(adminAPI.accounts.bulkUpdate).toHaveBeenCalledWith({ filters, extra })
+      await wrapper.setProps({ show: false })
+      await wrapper.setProps({ show: true })
+      expect(wrapper.get<HTMLInputElement>(selector).element.checked).toBe(false)
+    })
+
+    it('启用后缺少阈值或会话数不是正整数时阻止提交', async () => {
+      const wrapper = mountModal(targets)
+      await wrapper.get('#bulk-edit-session-limit-enabled').setValue(true)
+      await wrapper.get('#bulk-edit-session-limit-toggle').trigger('click')
+      for (const value of ['', '0', '1.5']) {
+        await wrapper.get('#bulk-edit-max_sessions').setValue(value)
+        await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
+      }
+      expect(showError).toHaveBeenCalledTimes(3)
+      expect(adminAPI.accounts.bulkUpdate).not.toHaveBeenCalled()
+    })
+
+    it('支持 setup-token，混选不适用的账号时隐藏并忽略已勾选的限制', async () => {
+      const wrapper = mountModal({ ...targets, selectedTypes: ['oauth', 'setup-token'] })
+      await wrapper.get('#bulk-edit-window-cost-enabled').setValue(true)
+      await wrapper.setProps({ selectedTypes: ['oauth', 'apikey'] })
+      expect(wrapper.find('#bulk-edit-window-cost-enabled').exists()).toBe(false)
+      expect(wrapper.find('#bulk-edit-session-limit-enabled').exists()).toBe(false)
+      await wrapper.get('#bulk-edit-status-enabled').setValue(true)
+      await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
+      await flushPromises()
+      expect(adminAPI.accounts.bulkUpdate).toHaveBeenCalledWith([1, 2], { status: 'active' })
+    })
+  })
+
   it('filtered-results 模式下应提交 filters 而不是 account_ids', async () => {
     const wrapper = mountModal({
       accountIds: [],
