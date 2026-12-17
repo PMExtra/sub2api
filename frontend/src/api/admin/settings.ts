@@ -755,6 +755,8 @@ export interface SystemSettings {
   account_quota_notify_emails: NotifyEmailEntry[];
 
   // Channel Monitor feature switch
+  openai_referral_ui_enabled: boolean;
+  account_user_cost_ui_enabled: boolean;
   channel_monitor_enabled: boolean;
   channel_monitor_mode?: 'v1' | 'v2';
   channel_monitor_default_interval_seconds: number;
@@ -1067,6 +1069,8 @@ export interface UpdateSettingsRequest {
   account_quota_notify_emails?: NotifyEmailEntry[];
 
   // Channel Monitor feature switch
+  openai_referral_ui_enabled?: boolean;
+  account_user_cost_ui_enabled?: boolean;
   channel_monitor_enabled?: boolean;
   channel_monitor_mode?: 'v1' | 'v2';
   channel_monitor_default_interval_seconds?: number;

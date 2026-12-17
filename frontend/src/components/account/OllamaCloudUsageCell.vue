@@ -12,6 +12,7 @@
         label="5h"
         :utilization="snapshot.data.five_hour.used_percent"
         :resets-at="snapshot.data.five_hour.reset_at"
+        :pace-window="PACE_WINDOW_5H"
         color="indigo"
         data-testid="ollama-cloud-five-hour"
       />
@@ -20,6 +21,7 @@
         label="7d"
         :utilization="snapshot.data.seven_day.used_percent"
         :resets-at="snapshot.data.seven_day.reset_at"
+        :pace-window="PACE_WINDOW_7D"
         color="emerald"
         data-testid="ollama-cloud-seven-day"
       />
@@ -90,6 +92,7 @@ import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
 import type { Account, OllamaCloudUsageState } from '@/types'
 import UsageProgressBar from './UsageProgressBar.vue'
+import { PACE_WINDOW_5H, PACE_WINDOW_7D } from '@/utils/consumptionPace'
 
 const props = defineProps<{ account: Account }>()
 const emit = defineEmits<{ updated: [state: OllamaCloudUsageState] }>()
