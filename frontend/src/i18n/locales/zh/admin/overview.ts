@@ -1243,6 +1243,15 @@ export default {
         fallbackHint: '非 Claude Code 请求将使用此分组，留空则直接拒绝',
         noFallback: '不降级（直接拒绝）'
       },
+      codex: {
+        title: 'Codex 客户端限制',
+        tooltip: '启用后，仅通过 Codex 客户端检测的请求留在此分组。权限、价格和用量归属按原分组计算。',
+        enabled: '仅限 Codex 官方客户端',
+        disabled: '允许所有客户端',
+        fallbackGroup: '降级分组',
+        fallbackHint: '未通过 Codex 客户端检测的请求可降级到此分组。官方客户端未通过版本校验时会直接拒绝。留空则拒绝所有未通过检测的请求。',
+        noFallback: '不降级（直接拒绝）'
+      },
       openaiMessages: {
         title: 'OpenAI Messages 调度配置',
         allowDispatch: '允许 /v1/messages 调度',
