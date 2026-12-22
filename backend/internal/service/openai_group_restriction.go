@@ -41,15 +41,6 @@ func OpenAIRoutingGroupID(ctx context.Context, groupID *int64) *int64 {
 	return groupID
 }
 
-func OpenAIRoutingGroup(ctx context.Context, group *Group) *Group {
-	if ctx != nil && group != nil {
-		if route, ok := ctx.Value(openAIGroupRoutingKey{}).(openAIGroupRouting); ok && route.sourceID == group.ID {
-			return route.group
-		}
-	}
-	return group
-}
-
 // openAIResolvedFallbackGroup returns the Codex fallback group already loaded
 // for this request when groupID refers to it, so downstream group lookups
 // (profit gate, privacy requirement) do not hit the repository again.
@@ -66,16 +57,6 @@ func openAIResolvedFallbackGroup(ctx context.Context, groupID int64) *Group {
 // WithCodexGroupRouting resolves only group-level policy. Account-level client
 // restrictions remain unchanged and are checked by their existing forwarders.
 func (s *OpenAIGatewayService) WithCodexGroupRouting(c *gin.Context, group *Group, body []byte) (context.Context, error) {
-	return s.withCodexGroupRouting(c, group, body, false)
-}
-
-// WithCodexModelsGroupRouting applies group routing to a catalog request.
-// Official catalog refreshes lack the engine fingerprint used for generation.
-func (s *OpenAIGatewayService) WithCodexModelsGroupRouting(c *gin.Context, group *Group) (context.Context, error) {
-	return s.withCodexGroupRouting(c, group, nil, true)
-}
-
-func (s *OpenAIGatewayService) withCodexGroupRouting(c *gin.Context, group *Group, body []byte, modelCatalog bool) (context.Context, error) {
 	ctx := c.Request.Context()
 	if group == nil || group.Platform != PlatformOpenAI || !group.CodexOnly {
 		return ctx, nil
@@ -92,9 +73,6 @@ func (s *OpenAIGatewayService) withCodexGroupRouting(c *gin.Context, group *Grou
 			return ctx, codexGroupVersionError{result: result}
 		case CodexClientRestrictionReasonVersionUndetectable:
 			return ctx, ErrCodexOnly
-		}
-		if modelCatalog {
-			policy.EngineFingerprintSignals = nil
 		}
 	}
 	if s.getCodexClientRestrictionDetector().Detect(c, clientPolicyAccount, policy, body).Matched {
