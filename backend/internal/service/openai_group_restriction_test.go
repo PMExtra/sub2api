@@ -101,11 +101,11 @@ func TestCodexGroupRoutingRejectsInvalidVersionsBeforeFallback(t *testing.T) {
 			if tc.wantGroup == nil {
 				require.ErrorIs(t, err, ErrCodexOnly)
 				require.ErrorContains(t, err, tc.message)
-				require.Same(t, group, OpenAIRoutingGroup(ctx, group))
+				require.Equal(t, group.ID, *OpenAIRoutingGroupID(ctx, &group.ID))
 				return
 			}
 			require.NoError(t, err)
-			require.Same(t, tc.wantGroup, OpenAIRoutingGroup(ctx, group))
+			require.Equal(t, tc.wantGroup.ID, *OpenAIRoutingGroupID(ctx, &group.ID))
 		})
 	}
 }

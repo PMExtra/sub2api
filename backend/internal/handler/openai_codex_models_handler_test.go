@@ -116,19 +116,18 @@ func (u *codexModelsFailoverHTTPUpstream) calls() []int64 {
 	return append([]int64(nil), u.accountIDs...)
 }
 
-func TestCodexModelsOfficialClientDoesNotNeedSessionFingerprint(t *testing.T) {
+func TestCodexModelsIgnoresClientRestrictionsWithoutFallback(t *testing.T) {
 	handler, upstream, groupID := newCodexModelsFailoverTestHandlerWithAccountCount(http.StatusOK, 1, 1)
 	upstream.firstBody = `{"models":[{"slug":"gpt-5.6-sol"}]}`
 	group := &service.Group{ID: groupID, Platform: service.PlatformOpenAI, CodexOnly: true}
 
 	for _, tc := range []struct {
 		name, userAgent, originator string
-		status                      int
 	}{
-		{"CLI", "codex_cli_rs/0.166.0", "codex_cli_rs", http.StatusOK},
-		{"desktop", "Codex Desktop/0.166.0", "Codex Desktop", http.StatusOK},
-		{"third party", "curl/8.0", "", http.StatusForbidden},
-		{"unparseable official version", "codex_cli_rs/latest", "codex_cli_rs", http.StatusForbidden},
+		{"CLI", "codex_cli_rs/0.166.0", "codex_cli_rs"},
+		{"desktop", "Codex Desktop/0.166.0", "Codex Desktop"},
+		{"third party", "curl/8.0", ""},
+		{"unparseable official version", "codex_cli_rs/latest", "codex_cli_rs"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			recorder := httptest.NewRecorder()
@@ -140,10 +139,8 @@ func TestCodexModelsOfficialClientDoesNotNeedSessionFingerprint(t *testing.T) {
 
 			handler.CodexModels(c)
 
-			require.Equal(t, tc.status, recorder.Code, recorder.Body.String())
-			if tc.status == http.StatusOK {
-				requireCompleteCodexModelsHandlerResponse(t, recorder, "gpt-5.6-sol")
-			}
+			require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+			requireCompleteCodexModelsHandlerResponse(t, recorder, "gpt-5.6-sol")
 		})
 	}
 }
