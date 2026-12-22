@@ -283,7 +283,12 @@
           class="border-t border-gray-200 pt-4 dark:border-dark-600"
           :data-testid="account.platform === 'grok' ? 'grok-model-settings' : undefined"
         >
-          <label class="input-label">{{ t('admin.accounts.modelRestriction') }}</label>
+          <ModelRestrictionHeader
+            v-model:models="allowedModels"
+            v-model:mappings="modelMappings"
+            v-model:mode="modelRestrictionMode"
+            :disabled="isOpenAIModelRestrictionDisabled"
+          />
 
           <div
             v-if="isOpenAIModelRestrictionDisabled"
@@ -908,7 +913,12 @@
         class="border-t border-gray-200 pt-4 dark:border-dark-600"
         :data-testid="account.platform === 'grok' ? 'grok-model-settings' : undefined"
       >
-        <label class="input-label">{{ t('admin.accounts.modelRestriction') }}</label>
+        <ModelRestrictionHeader
+          v-model:models="allowedModels"
+          v-model:mappings="modelMappings"
+          v-model:mode="modelRestrictionMode"
+          :disabled="isOpenAIModelRestrictionDisabled"
+        />
 
         <div
           v-if="isOpenAIModelRestrictionDisabled"
@@ -1198,7 +1208,11 @@
 
         <!-- Model Restriction Section for Service Account -->
         <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
-          <label class="input-label">{{ t('admin.accounts.modelRestriction') }}</label>
+          <ModelRestrictionHeader
+            v-model:models="allowedModels"
+            v-model:mappings="modelMappings"
+            v-model:mode="modelRestrictionMode"
+          />
 
           <!-- Mode Toggle -->
           <div class="mb-4 flex gap-2">
@@ -1446,7 +1460,11 @@
 
         <!-- Model Restriction for Bedrock -->
         <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
-          <label class="input-label">{{ t('admin.accounts.modelRestriction') }}</label>
+          <ModelRestrictionHeader
+            v-model:models="allowedModels"
+            v-model:mappings="modelMappings"
+            v-model:mode="modelRestrictionMode"
+          />
 
           <!-- Mode Toggle -->
           <div class="mb-4 flex gap-2">
@@ -1596,7 +1614,7 @@
       <!-- Antigravity model restriction (applies to all antigravity types) -->
       <!-- Antigravity 只支持模型映射模式，不支持白名单模式 -->
       <div v-if="account.platform === 'antigravity'" class="border-t border-gray-200 pt-4 dark:border-dark-600">
-        <label class="input-label">{{ t('admin.accounts.modelRestriction') }}</label>
+        <ModelRestrictionHeader v-model:mappings="antigravityModelMappings" />
 
         <!-- Mapping Mode Only (no toggle for Antigravity) -->
         <div>
@@ -3628,6 +3646,7 @@ import Icon from '@/components/icons/Icon.vue'
 import ProxySelector from '@/components/common/ProxySelector.vue'
 import ProxyAdBanner from '@/components/common/ProxyAdBanner.vue'
 import GroupSelector from '@/components/common/GroupSelector.vue'
+import ModelRestrictionHeader from './ModelRestrictionHeader.vue'
 import ModelWhitelistSelector from '@/components/account/ModelWhitelistSelector.vue'
 import GrokModelDiagnosticsPanel from '@/components/account/GrokModelDiagnosticsPanel.vue'
 import QuotaLimitCard from '@/components/account/QuotaLimitCard.vue'
