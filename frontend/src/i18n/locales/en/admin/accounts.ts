@@ -1176,6 +1176,7 @@ export default {
 	  },
       // Quota control (Anthropic OAuth/SetupToken only)
       quotaControl: {
+        invalidLimit: 'Enter a positive whole number for each field in {label}.',
         title: 'Quota Control',
         hint: 'Configure cost window, session limits, client affinity and other scheduling controls.',
         windowCost: {
