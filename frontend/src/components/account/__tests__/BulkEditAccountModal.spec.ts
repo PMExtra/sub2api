@@ -335,6 +335,24 @@ describe('BulkEditAccountModal', () => {
     })
   })
 
+  it.each(['  codex_cli_rs/0.125.0  ', ''])('批量设置或清空 OpenAI OAuth UA %j', async (value) => {
+    const wrapper = mountModal({ selectedPlatforms: ['openai'], selectedTypes: ['oauth'] })
+    const input = wrapper.get<HTMLInputElement>('#bulk-edit-openai-user-agent')
+    expect(input.element.disabled).toBe(true)
+    await wrapper.get('#bulk-edit-openai-user-agent-enabled').setValue(true)
+    await input.setValue(value)
+    await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(adminAPI.accounts.bulkUpdate).toHaveBeenCalledWith([1, 2], {
+      credentials: { user_agent: value.trim() }
+    })
+  })
+
+  it('混选 OAuth 和 setup-token 时隐藏自定义 UA', () => {
+    const wrapper = mountModal({ selectedPlatforms: ['openai'], selectedTypes: ['oauth', 'setup-token'] })
+    expect(wrapper.find('#bulk-edit-openai-user-agent-enabled').exists()).toBe(false)
+  })
+
   it('OpenAI OAuth 批量编辑可开启 namespace 摊平兼容开关', async () => {
     const wrapper = mountModal({
       selectedPlatforms: ['openai'],

@@ -2847,6 +2847,26 @@
         </div>
       </div>
 
+      <div
+        v-if="account?.platform === 'openai' && account?.type === 'oauth' && !isSparkShadow"
+        class="border-t border-gray-200 pt-4 dark:border-dark-600"
+      >
+        <label for="edit-openai-user-agent" class="input-label">
+          {{ t('admin.accounts.openai.userAgent') }}
+        </label>
+        <input
+          id="edit-openai-user-agent"
+          v-model="openaiUserAgent"
+          type="text"
+          class="input"
+          spellcheck="false"
+          placeholder="codex_cli_rs/0.125.0 (Ubuntu 22.4.0; x86_64) xterm-256color"
+        />
+        <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+          {{ t('admin.accounts.openai.userAgentHint') }}
+        </p>
+      </div>
+
       <!-- OpenAI 订阅档位手动覆盖（Plus/Pro/Free），仅 OAuth 非影子账号 -->
       <div
         v-if="account?.platform === 'openai' && account?.type === 'oauth' && !isSparkShadow"
@@ -4406,6 +4426,7 @@ const cacheTTLOverrideTarget = ref<string>('5m')
 const customBaseUrlEnabled = ref(false)
 const customBaseUrl = ref('')
 
+const openaiUserAgent = ref('')
 // OpenAI 自动透传开关（OAuth/API Key）
 const openaiPassthroughEnabled = ref(false)
 const openaiPassthroughModelFilterEnabled = ref(false)
@@ -5013,6 +5034,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
   upstreamBillingRateSyncEnabled.value =
     upstreamBillingAutoProbeEnabled.value && extra?.upstream_billing_rate_sync_enabled === true
 
+  openaiUserAgent.value = typeof credentials?.user_agent === 'string' ? credentials.user_agent : ''
   // Load OpenAI passthrough toggle (OpenAI OAuth/SetupToken/API Key)
   openaiPassthroughEnabled.value = false
   openaiPassthroughModelFilterEnabled.value = false
@@ -6433,6 +6455,10 @@ const handleSubmit = async () => {
       const newCredentials: Record<string, unknown> = { ...currentCredentials }
       if (props.account.platform === 'openai') {
         applyOpenAIModelMappingCredentials(newCredentials)
+        const userAgent = openaiUserAgent.value.trim()
+        if (!isSparkShadow.value && (userAgent || 'user_agent' in newCredentials)) {
+          newCredentials.user_agent = userAgent
+        }
       } else {
         const modelMapping = buildModelRestrictionMapping()
         if (modelMapping) {
