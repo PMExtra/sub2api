@@ -108,10 +108,11 @@ type channelCache struct {
 
 // ChannelMappingResult 渠道映射查找结果
 type ChannelMappingResult struct {
-	MappedModel        string // 映射后的模型名（无映射时等于原始模型名）
-	ChannelID          int64  // 渠道 ID（0 = 无渠道关联）
-	Mapped             bool   // 是否发生了映射
-	BillingModelSource string // 计费模型来源（"requested" / "upstream" / "channel_mapped" / "response_model"）
+	ExposeResponseModel bool
+	MappedModel         string // 映射后的模型名（无映射时等于原始模型名）
+	ChannelID           int64  // 渠道 ID（0 = 无渠道关联）
+	Mapped              bool   // 是否发生了映射
+	BillingModelSource  string // 计费模型来源（"requested" / "upstream" / "channel_mapped" / "response_model"）
 }
 
 // BuildModelMappingChain 根据映射结果和上游实际模型构建映射链描述。
@@ -655,9 +656,10 @@ func resolveMappingForPlatform(lk *channelLookup, groupID int64, platform, model
 	// lk.channel 来自已装填的缓存，BillingModelSource 已在 populateChannelCache 阶段归一化，
 	// 这里无需重复兜底。
 	result := ChannelMappingResult{
-		MappedModel:        model,
-		ChannelID:          lk.channel.ID,
-		BillingModelSource: lk.channel.BillingModelSource,
+		MappedModel:         model,
+		ChannelID:           lk.channel.ID,
+		ExposeResponseModel: lk.channel.IsResponseModelExposed(),
+		BillingModelSource:  lk.channel.BillingModelSource,
 	}
 
 	modelLower := strings.ToLower(model)

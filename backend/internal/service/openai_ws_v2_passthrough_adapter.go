@@ -988,6 +988,10 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 				return payload
 			}
 			requestModel, upstreamModel := usageMeta.turnModels("")
+			if exposeResponseModel(c) {
+				updated, _ := fillOpenAIEventModel(payload, eventType, firstNonEmpty(upstreamModel, requestModel))
+				return updated
+			}
 			return replaceOpenAIWSMessageModel(payload, upstreamModel, requestModel)
 		},
 		restoreToolNames: func(payload []byte) []byte {

@@ -308,7 +308,7 @@ func (s *OpenAIGatewayService) handleCCBufferedFromNativeAnthropic(
 	UpdateOpsCyberPolicyUsage(c, usage.InputTokens+usage.CacheCreationInputTokens+usage.CacheReadInputTokens, usage.OutputTokens)
 
 	responsesResp := apicompat.AnthropicToResponsesResponse(finalResp)
-	ccResp := apicompat.ResponsesToChatCompletions(responsesResp, originalModel)
+	ccResp := apicompat.ResponsesToChatCompletions(responsesResp, declaredResponseModel(c, originalModel, upstreamModel, finalResp.Model))
 
 	if s.responseHeaderFilter != nil {
 		responseheaders.WriteFilteredHeaders(c.Writer.Header(), resp.Header, s.responseHeaderFilter)
@@ -450,6 +450,8 @@ func (s *OpenAIGatewayService) handleCCStreamingFromNativeAnthropic(
 			mergeAnthropicUsage(&usage, *event.Usage)
 		}
 		if event.Type == "message_start" && event.Message != nil {
+			anthState.Model = declaredResponseModel(c, originalModel, upstreamModel, event.Message.Model)
+			ccState.Model = anthState.Model
 			mergeAnthropicUsage(&usage, event.Message.Usage)
 		}
 

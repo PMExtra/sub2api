@@ -306,6 +306,7 @@ func (s *OpenAIGatewayService) handleNativeAnthropicBufferedResponse(
 	if contentType == "" {
 		contentType = "application/json"
 	}
+	body = fillResponseModel(c, body, upstreamModel, originalModel)
 	body = reverseToolNamesIfPresent(c, body)
 	c.Data(resp.StatusCode, contentType, body)
 
@@ -504,6 +505,11 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 			if data, ok := extractAnthropicSSEDataLine(line); ok {
 				trimmed := strings.TrimSpace(data)
 				observer.ObserveAnthropic([]byte(trimmed))
+				if exposeResponseModel(c) && observer.Model() == "" && gjson.Get(trimmed, "type").String() == "message_start" {
+					if rewritten, err := sjson.Set(trimmed, "message.model", upstreamModel); err == nil {
+						line = "data: " + rewritten
+					}
+				}
 				if anthropicStreamEventIsTerminal("", trimmed) {
 					sawTerminalEvent = true
 				}

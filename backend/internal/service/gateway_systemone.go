@@ -156,7 +156,7 @@ func (s *GatewayService) ForwardSystemOne(ctx context.Context, c *gin.Context, a
 			Duration:              time.Since(started),
 		},
 		StatusCode:  resp.StatusCode,
-		Body:        decoded.Body,
+		Body:        fillResponseModel(c, decoded.Body, mappedModel, requestedModel),
 		ContentType: systemOneResponseContentType(resp.Header.Get("Content-Type")),
 	}, nil
 }

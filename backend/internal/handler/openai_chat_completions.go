@@ -324,6 +324,7 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 		forwardStart := time.Now()
 
 		forwardBody := poolPolicyBody
+		service.SetResponseModelExposure(c, attemptPolicy.Mapping.ExposeResponseModel)
 		if channelMapping.Mapped {
 			forwardBody = h.gatewayService.ReplaceModelInBody(poolPolicyBody, channelMapping.MappedModel)
 		}

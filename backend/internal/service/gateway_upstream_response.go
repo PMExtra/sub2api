@@ -905,7 +905,8 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 		flusher.Flush()
 	}
 
-	needModelReplace := originalModel != mappedModel
+	expose := exposeResponseModel(c)
+	needModelReplace := !expose && originalModel != mappedModel
 	clientModel := compositeClientModel(ctx, "")
 	clientDisconnected := false // 客户端断开标志，断开后继续读取上游以获取完整usage
 	toolNameRestorer := newToolNameStreamRestorer(toolNameRewriteFromContext(c))
@@ -1066,7 +1067,12 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 				}
 			}
 		}
-		if clientModel != "" && eventType == "message_start" {
+		if expose && eventType == "message_start" {
+			if msg, ok := event["message"].(map[string]any); ok && observer.Model() == "" {
+				msg["model"] = clientResponseModel(c, originalModel, mappedModel)
+				eventChanged = true
+			}
+		} else if clientModel != "" && eventType == "message_start" {
 			if msg, ok := event["message"].(map[string]any); ok {
 				if _, ok := msg["model"].(string); ok {
 					msg["model"] = clientModel
@@ -1653,10 +1659,14 @@ func (s *GatewayService) handleNonStreamingResponse(ctx context.Context, resp *h
 	}
 
 	// 如果有模型映射，替换响应中的model字段
-	if originalModel != mappedModel {
-		body = s.replaceModelInResponseBody(body, mappedModel, originalModel)
+	if exposeResponseModel(c) {
+		body = fillResponseModel(c, body, mappedModel, originalModel)
+	} else {
+		if originalModel != mappedModel {
+			body = s.replaceModelInResponseBody(body, mappedModel, originalModel)
+		}
+		body = restoreCompositeClientModel(ctx, body)
 	}
-	body = restoreCompositeClientModel(ctx, body)
 
 	responseheaders.WriteFilteredHeaders(c.Writer.Header(), resp.Header, s.responseHeaderFilter)
 

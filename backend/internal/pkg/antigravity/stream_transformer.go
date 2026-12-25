@@ -23,6 +23,7 @@ type UsageMapHook func(usageMap map[string]any)
 
 // StreamingProcessor 流式响应处理器
 type StreamingProcessor struct {
+	responseModel     string
 	blockType         BlockType
 	blockIndex        int
 	messageStartSent  bool
@@ -223,6 +224,10 @@ func (p *StreamingProcessor) HasContent() bool {
 
 // emitMessageStart 发送 message_start 事件
 func (p *StreamingProcessor) emitMessageStart(v1Resp *V1InternalResponse) []byte {
+	model := p.responseModel
+	if model == "" {
+		model = p.originalModel
+	}
 	if p.messageStartSent {
 		return nil
 	}
@@ -256,7 +261,7 @@ func (p *StreamingProcessor) emitMessageStart(v1Resp *V1InternalResponse) []byte
 		"type":          "message",
 		"role":          "assistant",
 		"content":       []any{},
-		"model":         p.originalModel,
+		"model":         model,
 		"stop_reason":   nil,
 		"stop_sequence": nil,
 		"usage":         usageValue,
@@ -635,3 +640,6 @@ func (p *StreamingProcessor) formatSSE(eventType string, data any) []byte {
 
 	return []byte(fmt.Sprintf("event: %s\ndata: %s\n\n", eventType, string(jsonData)))
 }
+
+// SetResponseModel overrides the model serialized in message_start.
+func (p *StreamingProcessor) SetResponseModel(model string) { p.responseModel = model }

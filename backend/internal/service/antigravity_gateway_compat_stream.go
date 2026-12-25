@@ -414,6 +414,16 @@ func (s *AntigravityGatewayService) handleAntigravityCompatStreamWithTiming(
 			}
 			resetAntigravityCompatTimer(timeoutTimer, timeout)
 			s.observeAntigravityGeminiSSELine(c, event.line)
+			if !session.processor.MessageStartSent() && exposeResponseModel(c) {
+				model := clientResponseModel(c, originalModel, "")
+				switch a := adapter.(type) {
+				case *antigravityChatStreamAdapter:
+					a.anthropicState.Model = model
+					a.chatState.Model = model
+				case *antigravityResponsesStreamAdapter:
+					a.anthropicState.Model = model
+				}
+			}
 			session.consume(event.line)
 
 		case <-timeoutCh:

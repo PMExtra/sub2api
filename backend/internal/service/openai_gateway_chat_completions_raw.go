@@ -410,7 +410,15 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 		line = applyRawChatCompletionsReasoningCompatSSELine(account, upstreamModel, line)
 		line = stripEmptyChatToolCallIdentityFromSSELine(line)
 
-		line = s.replaceModelInSSELine(line, upstreamModel, originalModel)
+		if exposeResponseModel(c) {
+			if data, ok := extractOpenAISSEDataLine(line); ok {
+				if updated, changed := fillOpenAIEventModel([]byte(data), "", firstNonEmpty(observer.Model(), upstreamModel, originalModel)); changed {
+					line = "data: " + string(updated)
+				}
+			}
+		} else {
+			line = s.replaceModelInSSELine(line, upstreamModel, originalModel)
+		}
 		writeLine(line)
 		// 不逐行 flush：scanner 下次向上游读取前统一 flush（见 flushBeforeUpstreamRead）。
 		flushPending = true
@@ -619,7 +627,11 @@ func (s *OpenAIGatewayService) bufferRawChatCompletions(
 		return nil, newGrokMissingUsageFailoverError(c, account, upstreamRequestID)
 	}
 	respBody = applyRawChatCompletionsReasoningCompatResponse(account, upstreamModel, respBody)
-	respBody = s.replaceModelInResponseBody(respBody, upstreamModel, originalModel)
+	if exposeResponseModel(c) {
+		respBody = fillResponseModel(c, respBody, upstreamModel, originalModel)
+	} else {
+		respBody = s.replaceModelInResponseBody(respBody, upstreamModel, originalModel)
+	}
 
 	if s.responseHeaderFilter != nil {
 		responseheaders.WriteFilteredHeaders(c.Writer.Header(), resp.Header, s.responseHeaderFilter)
