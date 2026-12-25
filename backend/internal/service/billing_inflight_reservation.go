@@ -370,10 +370,11 @@ const (
 
 // InflightEstimateRequest 单请求估算输入。
 type InflightEstimateRequest struct {
-	Model     string
-	BodyBytes int
-	MaxTokens int
-	Kind      InflightEstimateKind
+	VideoHold, Seedance bool
+	Model               string
+	BodyBytes           int
+	MaxTokens           int
+	Kind                InflightEstimateKind
 	// Turns 多轮服务端循环（如 video_read）的最大推理轮次数；<=1 表示普通单轮。
 	Turns int
 	// ExtraTurnBodyBytes 后续轮次（turn >= 1）附加的帧/工具上下文预算字节数。
@@ -707,11 +708,18 @@ func (d inflightEstimateDeps) estimateOne(ctx context.Context, apiKey *APIKey, m
 		}
 	case InflightEstimateVideo:
 		rate := resolveVideoRateMultiplier(apiKey, math.Max(textRate, imageRate))
+		if req.VideoHold && req.Seedance && (resolved == nil || resolved.Mode == BillingModeToken || resolved.Mode == "") {
+			cost = tokenCostForTurn(0, int(videoHoldTokens(req)))
+			break
+		}
 		if resolved != nil && resolved.Mode == BillingModeVideoToken {
-			// Estimate output only: reference clip lengths are unknown until completion.
 			if resolved.BasePricing != nil {
 				seconds := NormalizeVideoBillingDurationSecondsOrDefault(req.VideoDurationSeconds)
-				cost = float64(units) * float64(seconds) * estimatedVideoTokensPerSecond(req.VideoResolution) * resolved.BasePricing.OutputPricePerToken * rate
+				tokens := float64(seconds) * estimatedVideoTokensPerSecond(req.VideoResolution)
+				if req.VideoHold {
+					tokens = videoHoldTokens(req)
+				}
+				cost = float64(units) * tokens * resolved.BasePricing.OutputPricePerToken * rate
 			}
 			break
 		}
@@ -778,7 +786,7 @@ func (d inflightEstimateDeps) estimate(ctx context.Context, apiKey *APIKey, req 
 	}
 	pricingAt := inflightPricingAt(ctx)
 	textRate, imageRate := d.rates(ctx, apiKey, pricingAt)
-	if textRate <= 0 && imageRate <= 0 {
+	if textRate <= 0 && imageRate <= 0 && !(req.VideoHold && resolveVideoRateMultiplier(apiKey, 0) > 0) {
 		// 免费分组：不计费，也无需预留。
 		return 0, true
 	}

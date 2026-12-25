@@ -178,7 +178,16 @@ func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, t
 		}
 	}
 
-	if cmd.BalanceCost > 0 {
+	if cmd.VideoHoldID != 0 {
+		balance, err := captureVideoHold(ctx, tx, cmd)
+		if err != nil {
+			return err
+		}
+		if cmd.SubscriptionID == nil {
+			result.NewBalance = &balance
+			result.BalanceOverdrafted = balance < 0
+		}
+	} else if cmd.BalanceCost > 0 {
 		newBalance, sufficient, err := deductUsageBillingBalance(ctx, tx, cmd.UserID, cmd.BalanceCost)
 		if err != nil {
 			return err

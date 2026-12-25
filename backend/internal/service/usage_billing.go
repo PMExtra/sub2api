@@ -37,6 +37,7 @@ type UsageBillingCommand struct {
 	ImageCount          int
 	MediaType           string
 
+	VideoHoldID         int64
 	BalanceCost         float64
 	SubscriptionCost    float64
 	APIKeyQuotaCost     float64
