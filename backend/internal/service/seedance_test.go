@@ -85,10 +85,18 @@ func TestSeedanceValidationAndCapability(t *testing.T) {
 		_, err := buildSeedanceURL("https://example.com", SeedanceEndpointStatus, id)
 		require.Error(t, err, id)
 	}
-	for _, base := range []string{"https://example.com", "https://example.com/api/v3/", "https://example.com/v3"} {
-		url, err := buildSeedanceURL(base, SeedanceEndpointCreate, "")
+	for base, want := range map[string]string{
+		"":          "/api/v3",
+		"/api/v3/":  "/api/v3",
+		"/v3":       "/v3",
+		"/v1":       "/v1",
+		"/v1/":      "/v1",
+		"/proxy/v1": "/proxy/v1",
+		"/proxy":    "/proxy/api/v3",
+	} {
+		url, err := buildSeedanceURL("https://example.com"+base, SeedanceEndpointCreate, "")
 		require.NoError(t, err)
-		require.NotContains(t, url, "/v3/api/v3")
+		require.Equal(t, "https://example.com"+want+"/contents/generations/tasks", url, base)
 	}
 	a := seedanceTestAccount()
 	require.True(t, a.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilitySeedance))

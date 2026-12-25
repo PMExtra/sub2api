@@ -56,8 +56,8 @@ func ParseSeedanceRequest(body []byte) (GrokMediaRequestInfo, error) {
 
 func buildSeedanceURL(base string, endpoint GrokMediaEndpoint, taskID string) (string, error) {
 	base = strings.TrimRight(base, "/")
-	// Accept an origin, a proxy prefix, or the full Ark API base.
-	if !strings.HasSuffix(base, "/api/v3") && !strings.HasSuffix(base, "/v3") {
+	// Preserve explicit v1 and v3 bases, otherwise use the Ark default.
+	if !strings.HasSuffix(base, "/v1") && !strings.HasSuffix(base, "/v3") {
 		base += "/api/v3"
 	}
 	base += "/contents/generations/tasks"
