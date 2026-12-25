@@ -360,6 +360,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 	hasBoundSession := sessionKey != "" && sessionBoundAccountID > 0
 
 	if platform == service.PlatformGemini {
+		service.SetResponseModelExposure(c, channelMapping.ExposeResponseModel)
 		fs := NewFailoverState(h.maxAccountSwitchesGemini, hasBoundSession)
 		fs.SetBoundAccountID(sessionBoundAccountID)
 		stickyGuard := newStickySessionRollbackGuard(h.gatewayService, sessionKey)
@@ -1096,6 +1097,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				attemptChannelMapping = attemptPolicy.Mapping
 			}
 			billingChannelMapping := resolveBillingChannelMappingForAttempt(currentAPIKey, schedAPIKey, channelMapping, attemptChannelMapping)
+			service.SetResponseModelExposure(c, billingChannelMapping.ExposeResponseModel)
 			if attemptChannelMapping.Mapped {
 				attemptParsedReq.Model = attemptChannelMapping.MappedModel
 				if err := attemptParsedReq.ReplaceBody(h.gatewayService.ReplaceModelInBody(attemptParsedReq.Body.Bytes(), attemptChannelMapping.MappedModel)); err != nil {

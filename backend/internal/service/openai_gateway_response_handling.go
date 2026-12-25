@@ -349,7 +349,8 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 		MarkResponseCommitted(c)
 	}
 
-	needModelReplace := originalModel != mappedModel
+	expose := exposeResponseModel(c)
+	needModelReplace := !expose && originalModel != mappedModel
 	var createdAtStamper responsesCreatedAtStamper
 	streamOutputAccumulator := apicompat.NewBufferedResponseAccumulator()
 	streamOutputAccumulator.XAIServerSideSearch = account != nil && account.IsGrok()
@@ -786,7 +787,11 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				line = "data: " + data
 			}
 			// Replace model in response if needed.
-			if needModelReplace {
+			if expose {
+				if updated, changed := fillOpenAIEventModel(dataBytes, eventType, firstNonEmpty(observer.Model(), mappedModel, originalModel)); changed {
+					line = "data: " + string(updated)
+				}
+			} else if needModelReplace {
 				line = s.replaceModelInSSELine(line, mappedModel, originalModel)
 			}
 			startsClientOutput := forceFlushFailedEvent || openAIStreamDataStartsClientOutput(data, eventType)
@@ -1968,7 +1973,9 @@ func (s *OpenAIGatewayService) handleNonStreamingResponseWithOptions(ctx context
 	MarkOpenAIUpstreamSafetyEvent(c, resp.StatusCode, body, resp.Header.Get("x-request-id"))
 
 	// Replace model in response if needed
-	if originalModel != mappedModel {
+	if exposeResponseModel(c) {
+		body = fillResponseModel(c, body, mappedModel, originalModel)
+	} else if originalModel != mappedModel {
 		body = s.replaceModelInResponseBody(body, mappedModel, originalModel)
 	}
 	body, err = restoreGrokResponsesClientToolPayload(c, body)
@@ -2106,7 +2113,9 @@ func (s *OpenAIGatewayService) handleSSEToJSONWithOptions(resp *http.Response, c
 		finalResponse = supplementCompactionItemFromSSE(c, finalResponse, bodyText)
 		MarkOpenAIUpstreamSafetyEvent(c, http.StatusOK, finalResponse, resp.Header.Get("x-request-id"))
 		body = finalResponse
-		if originalModel != mappedModel {
+		if exposeResponseModel(c) {
+			body = fillResponseModel(c, body, mappedModel, originalModel)
+		} else if originalModel != mappedModel {
 			body = s.replaceModelInResponseBody(body, mappedModel, originalModel)
 		}
 		// Correct tool calls in final response
@@ -2133,7 +2142,7 @@ func (s *OpenAIGatewayService) handleSSEToJSONWithOptions(resp *http.Response, c
 			}
 			return nil, fmt.Errorf("convert Grok compact response: missing terminal response")
 		}
-		if originalModel != mappedModel {
+		if !exposeResponseModel(c) && originalModel != mappedModel {
 			bodyText = s.replaceModelInSSEBody(bodyText, mappedModel, originalModel)
 		}
 		bodyText = restoreOpenAIResponsesInstructionsEchoInSSEBody(c, bodyText)

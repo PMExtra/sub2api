@@ -270,8 +270,9 @@ func (s *GeminiMessagesCompatService) forwardClaudeBodyAsOpenAI(
 	var firstTokenMs *int
 	clientDisconnect := false
 	streamFinished := false
+	displayModel := declaredResponseModel(c, originalModel, mappedModel, "")
 	if clientStream {
-		streamRes, err := s.handleOpenAIStreamingResponseFromGemini(ctx, c, resp, startTime, originalModel, account.Type == AccountTypeOAuth, opts)
+		streamRes, err := s.handleOpenAIStreamingResponseFromGemini(ctx, c, resp, startTime, displayModel, account.Type == AccountTypeOAuth, opts)
 		if err != nil {
 			return nil, err
 		}
@@ -285,7 +286,8 @@ func (s *GeminiMessagesCompatService) forwardClaudeBodyAsOpenAI(
 			return nil, s.writeGeminiOpenAIError(c, opts.protocol, http.StatusBadGateway, "upstream_error", "Failed to read upstream stream")
 		}
 		collectedBytes, _ := json.Marshal(collected)
-		responsesResp, usageObj2, err := geminiResponseToResponses(collected, originalModel, collectedBytes, usageObj)
+		displayModel = declaredResponseModel(c, displayModel, "", gjson.GetBytes(collectedBytes, "modelVersion").String())
+		responsesResp, usageObj2, err := geminiResponseToResponses(collected, displayModel, collectedBytes, usageObj)
 		if err != nil {
 			return nil, s.writeGeminiOpenAIError(c, opts.protocol, http.StatusBadGateway, "upstream_error", "Failed to parse upstream response")
 		}
@@ -294,11 +296,11 @@ func (s *GeminiMessagesCompatService) forwardClaudeBodyAsOpenAI(
 				return nil, err
 			}
 		} else {
-			c.JSON(http.StatusOK, apicompat.ResponsesToChatCompletions(responsesResp, originalModel))
+			c.JSON(http.StatusOK, apicompat.ResponsesToChatCompletions(responsesResp, displayModel))
 		}
 		usage = usageObj2
 	} else {
-		usageResp, err := s.handleOpenAINonStreamingResponseFromGemini(ctx, c, resp, originalModel, account.Type == AccountTypeOAuth, opts)
+		usageResp, err := s.handleOpenAINonStreamingResponseFromGemini(ctx, c, resp, displayModel, account.Type == AccountTypeOAuth, opts)
 		if err != nil {
 			return nil, err
 		}
@@ -506,6 +508,7 @@ func (s *GeminiMessagesCompatService) handleOpenAINonStreamingResponseFromGemini
 		return nil, s.writeGeminiOpenAIError(c, opts.protocol, http.StatusBadGateway, "upstream_error", "Failed to parse upstream response")
 	}
 
+	originalModel = declaredResponseModel(c, originalModel, "", gjson.GetBytes(respBody, "modelVersion").String())
 	responsesResp, usage, err := geminiResponseToResponses(geminiResp, originalModel, respBody, nil)
 	if err != nil {
 		return nil, s.writeGeminiOpenAIError(c, opts.protocol, http.StatusBadGateway, "upstream_error", "Failed to parse upstream response")
@@ -664,21 +667,28 @@ func (s *GeminiMessagesCompatService) handleOpenAIStreamingResponseFromGemini(
 	}
 
 	messageID := generateAnthropicMsgID()
-	if emitAnthropicEvent(&apicompat.AnthropicStreamEvent{
-		Type: "message_start",
-		Message: &apicompat.AnthropicResponse{
-			ID:         messageID,
-			Type:       "message",
-			Role:       "assistant",
-			Model:      originalModel,
-			Content:    []apicompat.AnthropicContentBlock{},
-			StopReason: nil, // JSON null
-			Usage:      apicompat.AnthropicUsage{},
-		},
-	}) {
+	emitStart := func(model string) bool {
+		anthState.Model = model
+		if ccState != nil {
+			ccState.Model = model
+		}
+		return emitAnthropicEvent(&apicompat.AnthropicStreamEvent{
+			Type: "message_start",
+			Message: &apicompat.AnthropicResponse{
+				ID:         messageID,
+				Type:       "message",
+				Role:       "assistant",
+				Model:      model,
+				Content:    []apicompat.AnthropicContentBlock{},
+				StopReason: nil, // JSON null
+				Usage:      apicompat.AnthropicUsage{},
+			},
+		})
+	}
+	waitForModel := exposeResponseModel(c)
+	if !waitForModel && emitStart(originalModel) {
 		return streamResult(), nil
 	}
-
 	sawToolUse := false
 	nextBlockIndex := 0
 	openBlockIndex := -1
@@ -731,6 +741,9 @@ func (s *GeminiMessagesCompatService) handleOpenAIStreamingResponseFromGemini(
 					if err := json.Unmarshal(rawBytes, &geminiResp); err == nil {
 						if firstChunk {
 							firstChunk = false
+							if waitForModel && emitStart(declaredResponseModel(c, originalModel, "", gjson.GetBytes(rawBytes, "modelVersion").String())) {
+								return streamResult(), nil
+							}
 							ms := int(time.Since(startTime).Milliseconds())
 							firstTokenMs = &ms
 						}
@@ -885,6 +898,9 @@ func (s *GeminiMessagesCompatService) handleOpenAIStreamingResponseFromGemini(
 		}
 	}
 
+	if firstChunk && waitForModel && emitStart(originalModel) {
+		return streamResult(), nil
+	}
 	groundingInfo := grounding.Build()
 	if groundingInfo != nil {
 		if annotations := geminiGroundingToResponsesAnnotations(groundingInfo, seenText.seen.String()); len(annotations) > 0 {

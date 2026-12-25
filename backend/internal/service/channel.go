@@ -313,10 +313,10 @@ func (c *Channel) IsBedrockCCCompatEnabled(platform string) bool {
 }
 
 // featureKeyExposeResponseModel is the Channel.FeaturesConfig key that lets
-// regular users see the final upstream response model in their usage records.
+// regular users see the final upstream response model in API responses and usage records.
 const featureKeyExposeResponseModel = "expose_response_model"
 
-// IsResponseModelExposed 返回该渠道是否允许普通用户在使用记录中看到实际响应模型。
+// IsResponseModelExposed 返回该渠道是否允许普通用户在 API 响应和使用记录中看到实际响应模型。
 // 默认关闭；仅暴露请求模型与最终响应模型，不暴露中间映射链。
 func (c *Channel) IsResponseModelExposed() bool {
 	if c == nil || c.FeaturesConfig == nil {

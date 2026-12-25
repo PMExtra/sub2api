@@ -5,6 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 )
 
 const (
@@ -14,7 +15,7 @@ const (
 
 // upstreamResponseModelObserver tracks one forwarding attempt (or one WS turn).
 // A terminal declaration wins over an earlier declaration; otherwise the first
-// declaration is retained. Observation never affects the forwarding path.
+// declaration is retained. Only opted-in channels use this value for client-visible model names.
 //
 // Billing normally ignores the observed model as well; the only exception is a
 // channel explicitly configured with billing_model_source = response_model,
@@ -26,6 +27,7 @@ const (
 // separate from the final outbound request tier until usage recording resolves
 // the billable tier for the selected credential protocol.
 type upstreamResponseModelObserver struct {
+	sent     string // Fallback for protocol converters that only receive the client model.
 	first    string
 	terminal string
 	conflict bool
@@ -183,6 +185,111 @@ func (o *upstreamResponseModelObserver) Model() string {
 
 func (o *upstreamResponseModelObserver) Conflict() bool {
 	return o != nil && o.conflict
+}
+
+const responseModelExposureKey = "channel_expose_response_model"
+
+// SetResponseModelExposure applies the usage channel's policy for this attempt.
+// Always set false as well, since retries can select a different channel.
+func SetResponseModelExposure(c *gin.Context, enabled bool) {
+	c.Set(responseModelExposureKey, enabled)
+}
+
+func exposeResponseModel(c *gin.Context) bool {
+	return c != nil && c.GetBool(responseModelExposureKey)
+}
+
+func setSentResponseModel(c *gin.Context, model string) {
+	if !exposeResponseModel(c) {
+		return
+	}
+	observer := upstreamResponseModelObserverFromContext(c)
+	if observer == nil {
+		observer = beginUpstreamResponseModelObservation(c)
+	}
+	observer.sent = model
+}
+
+func declaredResponseModel(c *gin.Context, original, sent, declared string) string {
+	if !exposeResponseModel(c) {
+		return original
+	}
+	return firstNonEmpty(normalizeObservedUpstreamResponseModel(declared), strings.TrimSpace(sent), original)
+}
+
+// clientResponseModel is for serialization only. Keep billing and routing inputs intact.
+func clientResponseModel(c *gin.Context, original, sent string) string {
+	if !exposeResponseModel(c) {
+		return original
+	}
+	observer := upstreamResponseModelObserverFromContext(c)
+	if sent == "" && observer != nil {
+		sent = observer.sent
+	}
+	return firstNonEmpty(observer.Model(), strings.TrimSpace(sent), original)
+}
+
+// Only complete response envelopes and Chat chunks have a model field.
+// Never insert one into deltas, tool arguments, errors or [DONE].
+func fillOpenAIEventModel(data []byte, eventType, fallback string) ([]byte, bool) {
+	if fallback == "" {
+		return data, false
+	}
+	path := "model"
+	switch {
+	case openAIWSEventMayContainModel(eventType):
+		if !gjson.GetBytes(data, "response").IsObject() {
+			return data, false
+		}
+		path = "response.model"
+	case eventType == "" && gjson.GetBytes(data, "choices").IsArray():
+	default:
+		return data, false
+	}
+	if firstValidTrimmedGJSONString(data, path) != "" || !gjson.ValidBytes(data) {
+		return data, false
+	}
+	updated, err := sjson.SetBytes(data, path, fallback)
+	if err != nil {
+		return data, false
+	}
+	return updated, true
+}
+
+// Gemini uses modelVersion on generateContent results, including stream chunks.
+func fillGeminiResponseModel(c *gin.Context, body []byte) ([]byte, bool) {
+	if !exposeResponseModel(c) || firstValidTrimmedGJSONString(body, "modelVersion") != "" || !gjson.GetBytes(body, "candidates").IsArray() || !gjson.ValidBytes(body) {
+		return body, false
+	}
+	model := clientResponseModel(c, "", "")
+	if model == "" {
+		return body, false
+	}
+	updated, err := sjson.SetBytes(body, "modelVersion", model)
+	if err != nil {
+		return body, false
+	}
+	return updated, true
+}
+
+// Native responses already carry the upstream declaration in most cases.
+func fillResponseModel(c *gin.Context, body []byte, sent, original string) []byte {
+	if !exposeResponseModel(c) {
+		return body
+	}
+	return fillMissingModel(body, clientResponseModel(c, original, sent))
+}
+
+func fillMissingModel(body []byte, model string) []byte {
+	if firstValidTrimmedGJSONString(body, "model") != "" || !gjson.ValidBytes(body) || !gjson.ParseBytes(body).IsObject() || gjson.GetBytes(body, "error").Type != gjson.Null {
+		return body
+	}
+	if model != "" {
+		if updated, err := sjson.SetBytes(body, "model", model); err == nil {
+			return updated
+		}
+	}
+	return body
 }
 
 func beginUpstreamResponseModelObservation(c *gin.Context) *upstreamResponseModelObserver {

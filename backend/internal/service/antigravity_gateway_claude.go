@@ -65,6 +65,7 @@ func (s *AntigravityGatewayService) Forward(ctx context.Context, c *gin.Context,
 		return nil, s.writeClaudeError(c, http.StatusBadRequest, "invalid_request_error", ImageGenerationPermissionMessage())
 	}
 	billingModel := mappedModel
+	setSentResponseModel(c, mappedModel)
 
 	// 获取 access_token
 	if s.tokenProvider == nil {
