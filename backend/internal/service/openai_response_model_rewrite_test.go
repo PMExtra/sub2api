@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -38,17 +39,26 @@ func TestMappedResponseModelPreservesOtherData(t *testing.T) {
 // Exercise both streaming processors so substring fast paths cannot bypass the rewrite.
 func TestMappedResponseModelForwarding(t *testing.T) {
 	gin.SetMode(gin.TestMode)
+	for _, expose := range []bool{false, true} {
+		testMappedResponseModelForwarding(t, expose)
+	}
+}
+
+func testMappedResponseModelForwarding(t *testing.T, expose bool) {
 	for _, passthrough := range []bool{false, true} {
 		for _, returned := range []string{"zhipu/glm-5.3", "glm-5.3-alias"} {
 			for _, mapped := range []string{"ZHIPU/GLM-5.3", "public"} {
 				for _, kind := range []string{"json", "chat", "responses"} {
 					name := kind + "/" + returned + "/" + mapped
+					if expose {
+						name += "/exposed"
+					}
 					if passthrough {
 						name += "/passthrough"
 					}
 					t.Run(name, func(t *testing.T) {
 						model := returned
-						if mapped != "public" {
+						if !expose && mapped != "public" {
 							model = "public"
 						}
 						payload := `{"model":"` + returned + `","choices":[{"delta":{"content":"keep alias","tool_calls":[{"function":{"arguments":"{\"model\":\"alias\"}"}}]}}],"usage":{"prompt_tokens":1,"completion_tokens":1}}`
@@ -65,6 +75,7 @@ func TestMappedResponseModelForwarding(t *testing.T) {
 						}
 						rec := httptest.NewRecorder()
 						c, _ := gin.CreateTestContext(rec)
+						SetResponseModelExposure(c, expose)
 						c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
 						resp := &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {contentType}}, Body: io.NopCloser(strings.NewReader(body))}
 						svc := &OpenAIGatewayService{}
@@ -89,6 +100,42 @@ func TestMappedResponseModelForwarding(t *testing.T) {
 					})
 				}
 			}
+		}
+	}
+}
+
+func TestResponseModelExposureFallbackAndRetry(t *testing.T) {
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	SetResponseModelExposure(c, true)
+	observer := beginUpstreamResponseModelObservation(c)
+	require.Equal(t, "public", clientResponseModel(c, "public", ""))
+	require.Equal(t, "sent", clientResponseModel(c, "public", "sent"))
+	require.JSONEq(t, `{"model":"sent","error":null}`, string(fillResponseModel(c, []byte(`{"error":null}`), "sent", "public")))
+	observer.Observe("actual", false)
+	require.Equal(t, "actual", clientResponseModel(c, "public", "sent"))
+	observer.Observe("final", true)
+	require.Equal(t, "final", clientResponseModel(c, "public", "sent"))
+	SetResponseModelExposure(c, false)
+	require.Equal(t, "public", clientResponseModel(c, "public", "sent"))
+	require.Equal(t, "final", observer.Model())
+	require.True(t, observer.Conflict())
+}
+
+func TestResponseModelExposureStreamFallback(t *testing.T) {
+	for _, tc := range []struct{ payload, event, want string }{
+		{`{"response":{"model":""}}`, "response.created", `{"response":{"model":"sent"}}`},
+		{`{"choices":[],"delta":{"model":"private"}}`, "", `{"choices":[],"delta":{"model":"private"},"model":"sent"}`},
+		{`{"response":{"model":"actual"}}`, "response.completed", ""},
+		{`{"delta":"text"}`, "response.output_text.delta", ""},
+		{"[DONE]", "", ""},
+	} {
+		got, changed := fillOpenAIEventModel([]byte(tc.payload), tc.event, "sent")
+		if tc.want == "" {
+			require.False(t, changed)
+			require.Equal(t, tc.payload, string(got))
+		} else {
+			require.True(t, changed)
+			require.JSONEq(t, tc.want, string(got))
 		}
 	}
 }

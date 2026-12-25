@@ -99,6 +99,7 @@ func (h *GatewayHandler) SystemOne(c *gin.Context) {
 	pricingCtx, pricingAt := service.WithGatewayTokenRequestPricing(c.Request.Context())
 	c.Request = c.Request.WithContext(pricingCtx)
 	channelMapping, _ := h.gatewayService.ResolveChannelMappingAndRestrict(c.Request.Context(), apiKey.GroupID, model)
+	service.SetResponseModelExposure(c, channelMapping.ExposeResponseModel)
 	subscription, _ := middleware2.GetSubscriptionFromContext(c)
 
 	streamStarted := false

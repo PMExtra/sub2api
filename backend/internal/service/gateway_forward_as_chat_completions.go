@@ -436,7 +436,7 @@ func (s *GatewayService) handleCCBufferedFromAnthropic(
 
 	// Chain: Anthropic → Responses → Chat Completions
 	responsesResp := apicompat.AnthropicToResponsesResponse(finalResp)
-	ccResp := apicompat.ResponsesToChatCompletions(responsesResp, originalModel)
+	ccResp := apicompat.ResponsesToChatCompletions(responsesResp, clientResponseModel(c, originalModel, mappedModel))
 
 	if s.responseHeaderFilter != nil {
 		responseheaders.WriteFilteredHeaders(c.Writer.Header(), resp.Header, s.responseHeaderFilter)
@@ -629,6 +629,10 @@ func (s *GatewayService) handleCCStreamingFromAnthropic(
 			ccState.IncludeUsage = ccState.IncludeUsage || anthropicChatStreamHasUsage(&event, string(payload))
 
 			observer.ObserveAnthropic(payload)
+			if exposeResponseModel(c) {
+				anthState.Model = clientResponseModel(c, originalModel, mappedModel)
+				ccState.Model = anthState.Model
+			}
 			MarkClaudeRefusalPayload(c, "", payload, &usage)
 			stream.observe(&event, string(payload))
 			if stream.upstreamErrType != "" {

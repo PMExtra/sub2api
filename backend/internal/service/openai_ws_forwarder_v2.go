@@ -370,7 +370,8 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 	responseID := ""
 	var finalResponse []byte
 	wroteDownstream := false
-	needModelReplace := originalModel != mappedModel
+	expose := exposeResponseModel(c)
+	needModelReplace := !expose && originalModel != mappedModel
 	var mappedModelBytes []byte
 	if needModelReplace && mappedModel != "" {
 		mappedModelBytes = []byte(mappedModel)
@@ -654,7 +655,9 @@ readLoop:
 		}
 
 		if !clientDisconnected {
-			if needModelReplace && len(mappedModelBytes) > 0 && openAIWSEventMayContainModel(eventType) && bytes.Contains(message, mappedModelBytes) {
+			if reqStream && expose && openAIWSEventMayContainModel(eventType) {
+				message, _ = fillOpenAIEventModel(message, eventType, firstNonEmpty(responseModelObserver.Model(), mappedModel, originalModel))
+			} else if needModelReplace && len(mappedModelBytes) > 0 && openAIWSEventMayContainModel(eventType) && bytes.Contains(message, mappedModelBytes) {
 				message = replaceOpenAIWSMessageModel(message, mappedModel, originalModel)
 			}
 			if openAIWSEventMayContainToolCalls(eventType) && openAIWSMessageLikelyContainsToolCalls(message) {
@@ -813,7 +816,9 @@ readLoop:
 			return nil, errors.New("ws finished without final response")
 		}
 
-		if needModelReplace {
+		if expose {
+			finalResponse = fillMissingModel(finalResponse, firstNonEmpty(responseModelObserver.Model(), mappedModel, originalModel))
+		} else if needModelReplace {
 			finalResponse = s.replaceModelInResponseBody(finalResponse, mappedModel, originalModel)
 		}
 		finalResponse = s.correctToolCallsInResponseBody(finalResponse)

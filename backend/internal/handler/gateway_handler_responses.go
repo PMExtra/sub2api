@@ -479,6 +479,7 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 			attemptChannelMapping = attemptPolicy.Mapping
 		}
 		billingChannelMapping := resolveBillingChannelMappingForAttempt(apiKey, schedAPIKey, channelMapping, attemptChannelMapping)
+		service.SetResponseModelExposure(c, billingChannelMapping.ExposeResponseModel)
 		forwardBody := body
 		if attemptChannelMapping.Mapped {
 			forwardBody = h.gatewayService.ReplaceModelInBody(body, attemptChannelMapping.MappedModel)
