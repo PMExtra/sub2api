@@ -48,7 +48,7 @@ func TestParseGrokMediaRequestKeepsImageResolutionOutOfVideoNormalize(t *testing
 	info := ParseGrokMediaRequest("application/json", []byte(`{"model":"grok-imagine-image-2.0","resolution":"2K","aspect_ratio":"16:9"}`))
 	require.Equal(t, "2k", info.ImageResolution)
 	require.Equal(t, "16:9", info.AspectRatio)
-	require.Equal(t, VideoBillingResolution480P, info.Resolution)
+	require.Empty(t, info.Resolution)
 }
 
 func TestGrokImagineAspectRatioFromSize(t *testing.T) {

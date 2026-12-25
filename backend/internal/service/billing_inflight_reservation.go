@@ -388,6 +388,7 @@ type InflightEstimateRequest struct {
 	SearchCalls int
 	// 视频：分辨率与时长（秒）。
 	VideoResolution      string
+	HasVideoInput        bool
 	VideoDurationSeconds int
 	// 音频：模式（tts/stt/realtime）与计量单位（百万字符/小时/分钟）。
 	AudioMode  string
@@ -705,11 +706,27 @@ func (d inflightEstimateDeps) estimateOne(ctx context.Context, apiKey *APIKey, m
 			cost = tokenCost()
 		}
 	case InflightEstimateVideo:
-		if perRequestMode {
-			cost = maxPerRequestPrice(resolved) * float64(units) * math.Max(textRate, imageRate)
+		rate := resolveVideoRateMultiplier(apiKey, math.Max(textRate, imageRate))
+		if resolved != nil && resolved.Mode == BillingModeVideoToken {
+			// Estimate output only: reference clip lengths are unknown until completion.
+			if resolved.BasePricing != nil {
+				seconds := NormalizeVideoBillingDurationSecondsOrDefault(req.VideoDurationSeconds)
+				cost = float64(units) * float64(seconds) * estimatedVideoTokensPerSecond(req.VideoResolution) * resolved.BasePricing.OutputPricePerToken * rate
+			}
+			break
+		}
+		if resolved != nil && resolved.Mode == BillingModeVideo {
+			if resolved.Source == PricingSourceGroup || !apiKeyHasConfiguredVideoPrice(apiKey, model, req.VideoResolution, req.HasVideoInput) {
+				seconds := NormalizeVideoBillingDurationSecondsOrDefault(req.VideoDurationSeconds)
+				price := videoTierPrice(resolved, req.VideoResolution, req.HasVideoInput)
+				cost = price * float64(units) * float64(seconds) * rate
+				break
+			}
+		} else if perRequestMode {
+			cost = maxPerRequestPrice(resolved) * float64(units) * rate
 		}
 		if d.billing != nil {
-			if b := d.billing.CalculateVideoCost(model, req.VideoResolution, units, req.VideoDurationSeconds, videoPriceConfigFromAPIKey(apiKey), math.Max(textRate, imageRate)); b != nil && b.ActualCost > cost {
+			if b := d.billing.CalculateVideoCost(model, req.VideoResolution, units, req.VideoDurationSeconds, videoPriceConfigFromAPIKey(apiKey, req.HasVideoInput), rate); b != nil && b.ActualCost > cost {
 				cost = b.ActualCost
 			}
 		}

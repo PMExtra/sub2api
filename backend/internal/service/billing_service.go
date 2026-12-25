@@ -2003,7 +2003,8 @@ type CostInput struct {
 	Tokens                    UsageTokens
 	RequestCount              int     // 按次计费时使用
 	UsageUnits                float64 // 音频等连续计量单位（分钟/小时/百万字符）
-	SizeTier                  string  // 按次/图片模式的层级标签（"1K","2K","4K","HD" 等）
+	HasVideoInput             bool
+	SizeTier                  string // 按次/图片模式的层级标签（"1K","2K","4K","HD" 等）
 	RateMultiplier            float64
 	PricingAt                 time.Time             // 渠道分时定价使用的计费时刻
 	ServiceTier               string                // "priority","flex","" 等
@@ -2334,19 +2335,22 @@ func (s *BillingService) calculatePerRequestCost(resolved *ResolvedPricing, inpu
 	}
 
 	var unitPrice float64
+	if resolved.Mode == BillingModeVideo {
+		unitPrice = videoTierPrice(resolved, input.SizeTier, input.HasVideoInput)
+	} else {
+		if input.SizeTier != "" {
+			unitPrice = input.Resolver.GetRequestTierPrice(resolved, input.SizeTier)
+		}
 
-	if input.SizeTier != "" {
-		unitPrice = input.Resolver.GetRequestTierPrice(resolved, input.SizeTier)
-	}
+		if unitPrice == 0 {
+			totalContext := input.Tokens.InputTokens + input.Tokens.CacheCreationTokens + input.Tokens.CacheReadTokens
+			unitPrice = input.Resolver.GetRequestTierPriceByContext(resolved, totalContext)
+		}
 
-	if unitPrice == 0 {
-		totalContext := input.Tokens.InputTokens + input.Tokens.CacheCreationTokens + input.Tokens.CacheReadTokens
-		unitPrice = input.Resolver.GetRequestTierPriceByContext(resolved, totalContext)
-	}
-
-	// 回退到默认按次价格
-	if unitPrice == 0 {
-		unitPrice = resolved.DefaultPerRequestPrice
+		// 回退到默认按次价格
+		if unitPrice == 0 {
+			unitPrice = resolved.DefaultPerRequestPrice
+		}
 	}
 
 	totalCost := unitPrice * units
@@ -2608,9 +2612,10 @@ type ImagePriceConfig struct {
 
 // VideoPriceConfig 视频生成计费配置。所有价格均为**每秒**单价（USD/s），与 xAI 官方计费口径一致。
 type VideoPriceConfig struct {
-	Price480P  *float64 // 480p 每秒价格（nil 表示使用默认值）
-	Price720P  *float64 // 720p 每秒价格（nil 表示使用默认值）
-	Price1080P *float64 // 1080p 每秒价格（nil 表示使用默认值）
+	HasVideoInput bool
+	Price480P     *float64 // 480p 每秒价格（nil 表示使用默认值）
+	Price720P     *float64 // 720p 每秒价格（nil 表示使用默认值）
+	Price1080P    *float64 // 1080p 每秒价格（nil 表示使用默认值）
 	// ModelPrices is optional per-model-family override: family → resolution → USD/s.
 	// When set for a model, it wins over Price* flat columns for that model only.
 	ModelPrices map[string]map[string]float64
@@ -2836,7 +2841,7 @@ func (s *BillingService) getImageUnitPrice(model string, imageSize string, group
 func (s *BillingService) getVideoUnitPrice(model string, resolution string, groupConfig *VideoPriceConfig) float64 {
 	// Order: (a) per-model map (b) flat group video_price_* (c) model-aware code defaults.
 	if groupConfig != nil {
-		if price := LookupVideoModelPrice(groupConfig.ModelPrices, model, resolution); price != nil {
+		if price := lookupVideoModelPrice(groupConfig.ModelPrices, model, resolution, groupConfig.HasVideoInput); price != nil {
 			return *price
 		}
 		switch NormalizeVideoBillingResolutionOrDefault(resolution) {

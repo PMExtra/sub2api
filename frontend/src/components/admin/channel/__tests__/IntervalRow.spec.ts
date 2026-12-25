@@ -13,6 +13,14 @@ const interval: IntervalFormEntry = {
 }
 
 describe('pricing interval token bounds', () => {
+  it('offers a base and video-input price for every resolution', async () => {
+    const wrapper = mount(IntervalRow, { props: { interval, mode: 'video' } })
+    expect(wrapper.findAll('option')).toHaveLength(8)
+    expect(wrapper.findAll('input')).toHaveLength(1)
+    await wrapper.get('select').setValue('4k:video')
+    expect(wrapper.emitted('update')?.[0]?.[0]).toMatchObject({ tier_label: '4k:video' })
+  })
+
   it.each([
     ['1e6', 1000000, 1000000],
     ['2.72e5', 272000, 272000],

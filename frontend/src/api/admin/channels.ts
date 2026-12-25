@@ -44,6 +44,7 @@ export interface ChannelModelPricing {
   platform: string
   models: string[]
   billing_mode: BillingMode
+  default_video_resolution?: string
   input_price: number | null
   output_price: number | null
   cache_write_price: number | null

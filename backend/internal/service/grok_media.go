@@ -74,6 +74,7 @@ type GrokMediaRequestInfo struct {
 	ImageResolution string
 	Resolution      string
 	DurationSeconds int
+	HasVideoInput   bool
 	InputImageURLs  []string
 	MaskImageURL    string
 	Uploads         []OpenAIImagesUpload
@@ -133,6 +134,7 @@ func ParseGrokMediaRequest(contentType string, body []byte) GrokMediaRequestInfo
 	info := GrokMediaRequestInfo{N: 1}
 	if gjson.ValidBytes(body) {
 		parseGrokMediaJSONRequest(body, &info)
+		info.HasVideoInput = gjson.GetBytes(body, `content.#(type=="video_url")`).Exists()
 	} else {
 		parseGrokMediaMultipartRequest(contentType, body, &info)
 	}
@@ -142,7 +144,7 @@ func ParseGrokMediaRequest(contentType string, body []byte) GrokMediaRequestInfo
 	info.SizeTier = NormalizeImageBillingTierOrDefault(info.Size)
 	info.AspectRatio = strings.TrimSpace(info.AspectRatio)
 	info.ImageResolution = grokImagineImageResolution(info.ImageResolution)
-	info.Resolution = NormalizeVideoBillingResolutionOrDefault(info.Resolution)
+	info.Resolution, _ = LookupVideoBillingResolution(info.Resolution)
 	info.DurationSeconds = NormalizeVideoBillingDurationSecondsOrDefault(info.DurationSeconds)
 	if info.N <= 0 {
 		info.N = 1
@@ -388,6 +390,7 @@ type GrokVideoPendingBilling struct {
 	Model                string `json:"model"`
 	BillingModel         string `json:"billing_model,omitempty"`
 	UpstreamModel        string `json:"upstream_model,omitempty"`
+	HasVideoInput        bool   `json:"has_video_input,omitempty"`
 	VideoResolution      string `json:"video_resolution,omitempty"`
 	VideoDurationSeconds int    `json:"video_duration_seconds,omitempty"`
 	OriginalModel        string `json:"original_model,omitempty"`
@@ -585,7 +588,7 @@ func isOfficialGrokVideoStatusDone(statusBody []byte) bool {
 // Field priority (official docs):
 //   - duration: video.duration (seconds)
 //   - model: top-level model
-//   - resolution: not in status response → create-time pending snapshot → default 480p
+//   - resolution: not in status response → create-time pending snapshot → default 720p
 func ExtractGrokVideoBillingFromStatusBody(statusBody []byte, pending *GrokVideoPendingBilling, requestID string) *OpenAIForwardResult {
 	if !IsGrokVideoStatusBillable(statusBody) {
 		return nil
@@ -631,7 +634,7 @@ func ExtractGrokVideoBillingFromStatusBody(statusBody []byte, pending *GrokVideo
 	if billingModel == "" {
 		billingModel = model
 	}
-	// Resolution is request-only per docs; empty → handler applies official default 480p.
+	// Resolution is request-only per docs; empty → handler applies the configured default.
 	if resolution != "" {
 		resolution = NormalizeVideoBillingResolutionOrDefault(resolution)
 	}
@@ -649,6 +652,7 @@ func ExtractGrokVideoBillingFromStatusBody(statusBody []byte, pending *GrokVideo
 		UpstreamModel:        upstreamModel,
 		VideoCount:           1,
 		VideoResolution:      resolution,
+		HasVideoInput:        pending != nil && pending.HasVideoInput,
 		VideoDurationSeconds: durationSeconds,
 	}
 }
@@ -803,6 +807,7 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 		ImageOutputSizes:     usage.ImageOutputSizes,
 		VideoCount:           usage.VideoCount,
 		VideoResolution:      usage.VideoResolution,
+		HasVideoInput:        usage.HasVideoInput,
 		VideoDurationSeconds: usage.VideoDurationSeconds,
 	}, nil
 }
@@ -929,12 +934,14 @@ func (s *OpenAIGatewayService) forwardGrokMediaVideoContent(
 		Duration:        time.Since(startTime),
 	}
 	if billed := ExtractGrokVideoBillingFromStatusBody(statusBody, nil, requestID); billed != nil {
+		result.Usage, _ = extractOpenAIUsageFromJSONBytes(statusBody)
 		result.ResponseID = firstNonEmpty(billed.ResponseID, strings.TrimSpace(requestID))
 		result.Model = billed.Model
 		result.BillingModel = billed.BillingModel
 		result.UpstreamModel = billed.UpstreamModel
 		result.VideoCount = billed.VideoCount
 		result.VideoResolution = billed.VideoResolution
+		result.HasVideoInput = billed.HasVideoInput
 		result.VideoDurationSeconds = billed.VideoDurationSeconds
 	}
 	return result, nil
@@ -1253,6 +1260,7 @@ type grokMediaUsageMetadata struct {
 	ImageInputSize       string
 	ImageOutputSizes     []string
 	VideoCount           int
+	HasVideoInput        bool
 	VideoResolution      string
 	VideoDurationSeconds int
 }
@@ -1271,6 +1279,7 @@ func grokMediaUsageFromResponse(endpoint GrokMediaEndpoint, requestInfo GrokMedi
 		// Billable VideoCount is set later when status polling observes video.url.
 		meta.ResponseID = extractGrokMediaVideoRequestID(responseBody)
 		meta.VideoResolution = requestInfo.Resolution
+		meta.HasVideoInput = requestInfo.HasVideoInput
 		meta.VideoDurationSeconds = requestInfo.DurationSeconds
 	case GrokMediaEndpointVideoStatus:
 		// Prefer status-body URL success + upstream duration/resolution when present.
@@ -1282,6 +1291,7 @@ func grokMediaUsageFromResponse(endpoint GrokMediaEndpoint, requestInfo GrokMedi
 				meta.BillingModel = billed.BillingModel
 				meta.VideoCount = billed.VideoCount
 				meta.VideoResolution = billed.VideoResolution
+				meta.HasVideoInput = billed.HasVideoInput
 				meta.VideoDurationSeconds = billed.VideoDurationSeconds
 			}
 		}

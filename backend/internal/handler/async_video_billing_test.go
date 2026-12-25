@@ -43,6 +43,53 @@ func (b *asyncVideoBindings) ReleaseGrokVideoBilled(ctx context.Context, key str
 	return err
 }
 
+func TestSeedanceVideoBillingAfterClaim(t *testing.T) {
+	cfg := &config.Config{}
+	billing := service.NewBillingService(cfg, nil)
+	bindings := &asyncVideoBindings{released: make(chan error, 1)}
+	gateway := service.NewOpenAIGatewayService(nil, nil, nil, nil, nil, nil, bindings, cfg, nil, nil,
+		billing, nil, nil, nil, nil, nil, nil, service.NewModelPricingResolver(nil, billing), nil, nil, nil, nil)
+	h := &OpenAIGatewayHandler{gatewayService: gateway}
+	c, _ := grokMediaSlotContext(t.Context(), false)
+	key, _ := middleware.GetAPIKeyFromContext(c)
+	key.Group.Platform = service.PlatformOpenAI
+	price := 0.3
+	key.Group.ModelPricing = []service.ChannelModelPricing{{
+		Models: []string{"doubao-seedance"}, BillingMode: service.BillingModeVideo, PerRequestPrice: &price,
+	}}
+	subject, _ := middleware.GetAuthSubjectFromContext(c)
+	id := service.SeedanceTaskKey("by-second")
+	pending := service.GrokVideoPendingBilling{Model: "doubao-seedance", VideoDurationSeconds: 6, VideoResolution: "4k", HasVideoInput: true}
+	require.NoError(t, gateway.StoreGrokVideoPendingBilling(t.Context(), id, subject.UserID, key.ID, pending))
+	result := &service.OpenAIForwardResult{ResponseID: id}
+	claim := func() *service.OpenAIForwardResult {
+		return prepareSeedanceCompletionBilling(t.Context(), h, key, subject, id, result)
+	}
+	require.Nil(t, claim())
+	result.SeedanceSucceeded = true
+	result.VideoDurationSeconds = 5
+	bill := claim()
+	require.NotNil(t, bill)
+	require.Equal(t, 1, bill.VideoCount)
+	require.True(t, bill.HasVideoInput)
+	require.Equal(t, "4k", bill.VideoResolution)
+	require.Equal(t, 5, bill.VideoDurationSeconds)
+	require.Nil(t, claim())
+
+	id = service.SeedanceTaskKey("by-token")
+	key.Group.ModelPricing[0].BillingMode = service.BillingModeVideoToken
+	key.Group.ModelPricing[0].OutputPrice = &price
+	require.NoError(t, gateway.StoreGrokVideoPendingBilling(t.Context(), id, subject.UserID, key.ID, pending))
+	result.ResponseID = id
+	require.Nil(t, claim())
+	result.Usage.OutputTokens = 12345
+	bill = claim()
+	require.NotNil(t, bill)
+	require.Equal(t, 1, bill.VideoCount)
+	require.Equal(t, 12345, bill.Usage.OutputTokens)
+	require.Nil(t, claim())
+}
+
 func TestSeedanceBillingAfterClaim(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

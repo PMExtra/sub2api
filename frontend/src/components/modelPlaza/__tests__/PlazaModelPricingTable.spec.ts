@@ -134,11 +134,41 @@ describe('PlazaModelPricingTable', () => {
     }
   })
 
+  it('converts video tokens to prices per output second and accounts for reference duration', async () => {
+    const model = tokenModel({ name: 'video-test' })
+    model.pricing!.billing_mode = 'video_token'
+    model.pricing!.output_price = 10 / 1_000_000
+    const wrapper = mountTable([model, tokenModel()], 2, 0.8, {
+      videoRateIndependent: true, videoRateMultiplier: 0.5
+    })
+    expect(wrapper.text()).toContain('$5.00')
+    await wrapper.get('[data-video-unit="seconds"]').trigger('click')
+    const tier = (label: string) => wrapper.get('[data-video-tier="' + label + '"]').text()
+    expect(tier('480p')).toContain('$0.048')
+    expect(tier('720p')).toContain('$0.108')
+    expect(wrapper.get('[data-video-price="official"] [data-video-tier="720p"]').text()).toContain('$0.324')
+    expect(tier('1080p')).toContain('$0.243')
+    expect(tier('4k')).toContain('$0.972')
+    expect(wrapper.text()).toContain('modelPlaza.table.videoFormula')
+    expect(wrapper.text()).toContain('modelPlaza.table.videoStandard')
+    await wrapper.get('[data-video-duration="input"]').setValue('5')
+    expect(tier('720p')).toContain('$0.216')
+    await wrapper.get('[data-video-duration="output"]').setValue('10')
+    expect(tier('720p')).toContain('$0.162')
+    await wrapper.get('[data-video-duration="output"]').setValue('0')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+    expect(tier('720p')).not.toContain('$')
+    await wrapper.get('[data-video-unit="tokens"]').trigger('click')
+    expect(wrapper.text()).toContain('$5.00')
+    expect(wrapper.find('[data-video-tier]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('applies video independent rates to resolution tiers', () => {
     const model = tokenModel({ name: 'video-tier-test', official_pricing: null })
     model.pricing!.billing_mode = 'video'
     model.pricing!.intervals = [{
-      min_tokens: 0, max_tokens: null, tier_label: '720p',
+      min_tokens: 0, max_tokens: null, tier_label: '720p:video',
       input_price: null, output_price: null, cache_write_price: null,
       cache_read_price: null, per_request_price: 2
     }]
@@ -146,6 +176,8 @@ describe('PlazaModelPricingTable', () => {
       videoRateIndependent: true, videoRateMultiplier: 0.5
     })
     expect(wrapper.text()).toContain('720p')
+    expect(wrapper.text()).not.toContain('720p:video')
+    expect(wrapper.text()).toContain('modelPlaza.table.perUnitSecond')
     expect(wrapper.text()).toContain('$1.00')
     wrapper.unmount()
   })

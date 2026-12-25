@@ -28,20 +28,21 @@ func apiKeyHasConfiguredImagePrice(apiKey *APIKey, imageSize string) bool {
 	return apiKey != nil && apiKey.Group != nil && apiKey.Group.GetImagePrice(imageSize) != nil
 }
 
-func videoPriceConfigFromAPIKey(apiKey *APIKey) *VideoPriceConfig {
+func videoPriceConfigFromAPIKey(apiKey *APIKey, hasVideoInput bool) *VideoPriceConfig {
 	if apiKey == nil || apiKey.Group == nil {
 		return nil
 	}
 	return &VideoPriceConfig{
-		Price480P:   apiKey.Group.VideoPrice480P,
-		Price720P:   apiKey.Group.VideoPrice720P,
-		Price1080P:  apiKey.Group.VideoPrice1080P,
-		ModelPrices: apiKey.Group.VideoModelPrices,
+		HasVideoInput: hasVideoInput,
+		Price480P:     apiKey.Group.VideoPrice480P,
+		Price720P:     apiKey.Group.VideoPrice720P,
+		Price1080P:    apiKey.Group.VideoPrice1080P,
+		ModelPrices:   apiKey.Group.VideoModelPrices,
 	}
 }
 
-func apiKeyHasConfiguredVideoPrice(apiKey *APIKey, model, resolution string) bool {
-	return apiKey != nil && apiKey.Group != nil && apiKey.Group.GetVideoPriceForModel(model, resolution) != nil
+func apiKeyHasConfiguredVideoPrice(apiKey *APIKey, model, resolution string, hasVideoInput bool) bool {
+	return apiKey != nil && apiKey.Group != nil && (lookupVideoModelPrice(apiKey.Group.VideoModelPrices, model, resolution, hasVideoInput) != nil || apiKey.Group.GetVideoPrice(resolution) != nil)
 }
 
 func webSearchPricePerCallFromAPIKey(apiKey *APIKey) *float64 {

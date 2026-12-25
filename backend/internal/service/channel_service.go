@@ -826,6 +826,15 @@ func validatePricingBillingMode(pricing []ChannelModelPricing) error {
 }
 
 func checkBillingModeRequirements(p ChannelModelPricing) error {
+	if p.BillingMode == BillingModeVideoToken && p.OutputPrice == nil {
+		return infraerrors.BadRequest("BILLING_MODE_MISSING_PRICE", "video_token requires output_price")
+	}
+	if p.DefaultVideoResolution != "" {
+		normalized, ok := LookupVideoBillingResolution(p.DefaultVideoResolution)
+		if p.BillingMode != BillingModeVideo || !ok || normalized != p.DefaultVideoResolution {
+			return infraerrors.BadRequest("INVALID_DEFAULT_VIDEO_RESOLUTION", "default_video_resolution requires video mode and one of 480p, 720p, 1080p, 4k")
+		}
+	}
 	if p.BillingMode == BillingModePerRequest || p.BillingMode == BillingModeImage || p.BillingMode == BillingModeVideo {
 		if p.PerRequestPrice == nil && len(p.Intervals) == 0 {
 			return infraerrors.BadRequest(

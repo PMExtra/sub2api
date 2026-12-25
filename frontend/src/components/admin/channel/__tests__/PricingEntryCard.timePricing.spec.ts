@@ -38,6 +38,25 @@ function createEntry(billingMode: PricingFormEntry['billing_mode'] = 'token'): P
 }
 
 describe('PricingEntryCard time pricing visibility', () => {
+  it('edits video token pricing in USD per million completion tokens', async () => {
+    const wrapper = shallowMount(PricingEntryCard, { props: { entry: createEntry('video_token') } })
+    await wrapper.get('[data-testid="video-token-price"]').setValue('12')
+    expect(wrapper.emitted('update')?.[0]?.[0]).toMatchObject({ billing_mode: 'video_token', output_price: '12' })
+    expect(wrapper.text()).toContain('$/MTok')
+    expect(wrapper.find('[data-testid="default-video-resolution"]').exists()).toBe(false)
+  })
+
+  it('defaults video billing to 720p and emits the chosen resolution', async () => {
+    const entry = createEntry('video')
+    const wrapper = shallowMount(PricingEntryCard, { props: { entry, enableDefaultVideoResolution: true } })
+    const select = wrapper.get<HTMLSelectElement>('[data-testid="default-video-resolution"]')
+    expect(select.element.value).toBe('720p')
+    await select.setValue('4k')
+    expect(wrapper.emitted('update')?.[0]?.[0]).toMatchObject({ default_video_resolution: '4k' })
+    await wrapper.setProps({ entry: { ...entry, default_video_resolution: '1080p' } })
+    expect(select.element.value).toBe('1080p')
+  })
+
   it('is hidden by default', () => {
     const wrapper = shallowMount(PricingEntryCard, {
       props: { entry: createEntry() },

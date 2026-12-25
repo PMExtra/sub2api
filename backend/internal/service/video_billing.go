@@ -53,7 +53,7 @@ func CanonicalGrokImagineVideoPriceFamily(model string) string {
 }
 
 // NormalizeVideoModelPrices cleans and canonicalizes a per-model resolution map.
-// Keys become price families; tiers use 480p/720p/1080p. Negative prices dropped.
+// Keys become price families; tiers use resolution with an optional :video suffix. Negative prices dropped.
 //
 // Model keys are walked in sorted order rather than in Go map order: several
 // aliases can canonicalize onto the same family, and an unordered walk would
@@ -102,7 +102,7 @@ func NormalizeVideoModelPrices(in map[string]map[string]float64) map[string]map[
 			if price < 0 {
 				continue
 			}
-			tier, ok := LookupVideoBillingResolution(tierKey)
+			tier, ok := normalizeVideoTier(tierKey)
 			if !ok {
 				slog.Warn("video_model_prices_unknown_resolution_dropped",
 					"model_key", modelKey,
@@ -130,11 +130,52 @@ func NormalizeVideoModelPrices(in map[string]map[string]float64) map[string]map[
 	return out
 }
 
+const videoInputSuffix = ":video"
+
+func normalizeVideoTier(label string) (string, bool) {
+	label = strings.ToLower(strings.TrimSpace(label))
+	base, video := strings.CutSuffix(label, videoInputSuffix)
+	resolution, ok := LookupVideoBillingResolution(base)
+	if ok && video {
+		resolution += videoInputSuffix
+	}
+	return resolution, ok
+}
+
+// Plain resolutions apply to both input types unless overridden. Zero is a valid price.
+func videoTierPrice(resolved *ResolvedPricing, resolution string, hasVideoInput bool) float64 {
+	if resolution == "" && resolved.channelPricing != nil {
+		resolution = resolved.channelPricing.DefaultVideoResolution
+	}
+	resolution = NormalizeVideoBillingResolutionOrDefault(resolution)
+	price := resolved.DefaultPerRequestPrice
+	for _, tier := range resolved.RequestTiers {
+		if tier.PerRequestPrice == nil {
+			continue
+		}
+		label, ok := normalizeVideoTier(tier.TierLabel)
+		if !ok {
+			continue
+		}
+		if hasVideoInput && label == resolution+videoInputSuffix {
+			return *tier.PerRequestPrice
+		}
+		if label == resolution {
+			price = *tier.PerRequestPrice
+		}
+	}
+	return price
+}
+
 // LookupVideoModelPrice returns a per-second price from a model×resolution map, or nil.
 func LookupVideoModelPrice(prices map[string]map[string]float64, model, resolution string) *float64 {
 	if len(prices) == 0 {
 		return nil
 	}
+	return lookupVideoModelPrice(prices, model, resolution, false)
+}
+
+func lookupVideoModelPrice(prices map[string]map[string]float64, model, resolution string, hasVideoInput bool) *float64 {
 	family := CanonicalGrokImagineVideoPriceFamily(model)
 	if family == "" {
 		family = strings.ToLower(strings.TrimSpace(model))
@@ -147,6 +188,11 @@ func LookupVideoModelPrice(prices map[string]map[string]float64, model, resoluti
 		return nil
 	}
 	tier := NormalizeVideoBillingResolutionOrDefault(resolution)
+	if hasVideoInput {
+		if price, ok := tierPrices[tier+videoInputSuffix]; ok {
+			return &price
+		}
+	}
 	if price, ok := tierPrices[tier]; ok {
 		p := price
 		return &p

@@ -1,8 +1,8 @@
-export const grokVideoPriceResolutions = [
-  { key: '480p', label: '480p' },
-  { key: '720p', label: '720p' },
-  { key: '1080p', label: '1080p' }
-] as const
+import { VIDEO_TIERS } from '@/constants/channel'
+
+export const grokVideoPriceResolutions = VIDEO_TIERS.map(key => ({
+  key, label: key.split(':')[0], videoInput: key.endsWith(':video')
+}))
 
 export const grokVideoPriceFamilies = [
   { key: 'grok-imagine-video', label: 'grok-imagine-video' },

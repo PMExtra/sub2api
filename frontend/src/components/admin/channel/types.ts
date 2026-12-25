@@ -24,6 +24,7 @@ export interface IntervalFormEntry {
 export interface PricingFormEntry {
   models: string[]
   billing_mode: BillingMode
+  default_video_resolution?: string
   input_price: number | string | null
   output_price: number | string | null
   cache_write_price: number | string | null
@@ -317,6 +318,10 @@ export function validateIntervals(
   t: TranslateFn,
 ): string | null {
   if (!intervals || intervals.length === 0) return null
+
+  if (mode === 'video' && new Set(intervals.map(iv => iv.tier_label.trim().toLowerCase())).size !== intervals.length) {
+    return t('admin.channels.intervalValidation.duplicateVideoTier')
+  }
 
   // 按 min_tokens 排序（不修改原数组）
   const sorted = [...intervals].sort((a, b) => a.min_tokens - b.min_tokens)

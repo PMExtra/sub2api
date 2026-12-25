@@ -65,6 +65,13 @@
               <span>{{ billingModeLabel }}</span>
             </div>
 
+            <PricingRow
+              v-if="model.pricing.billing_mode === BILLING_MODE_VIDEO_TOKEN"
+              :label="t(prefixKey('videoPrice'))"
+              :value="model.pricing.output_price"
+              :unit="t(prefixKey('unitPerMillion'))"
+              :scale="perMillionScale"
+            />
             <template v-if="model.pricing.billing_mode === BILLING_MODE_TOKEN">
               <PricingRow
                 :label="t(prefixKey('inputPrice'))"
@@ -165,7 +172,7 @@
                   class="flex justify-between text-[11px]"
                 >
                   <span class="text-gray-500 dark:text-gray-400">
-                    <template v-if="iv.tier_label">{{ iv.tier_label }}</template>
+                    <template v-if="iv.tier_label">{{ model.pricing.billing_mode === BILLING_MODE_VIDEO ? formatVideoTier(iv.tier_label, t(prefixKey('videoInput'))) : iv.tier_label }}</template>
                     <template v-else>{{ formatRange(iv.min_tokens, iv.max_tokens) }}</template>
                   </span>
                   <span>{{ formatInterval(iv, model.pricing) }}</span>
@@ -188,7 +195,9 @@ import {
   BILLING_MODE_TOKEN,
   BILLING_MODE_PER_REQUEST,
   BILLING_MODE_IMAGE,
-  BILLING_MODE_VIDEO
+  BILLING_MODE_VIDEO,
+  BILLING_MODE_VIDEO_TOKEN,
+  formatVideoTier
 } from '@/constants/channel'
 // 复用 api/channels.ts 的用户侧最小形态 DTO。
 // admin 侧 ChannelModelPricing 字段更多，但结构上是用户 DTO 的超集，admin 视图传入可直接通过结构化子类型检查。
@@ -251,6 +260,8 @@ const billingModeLabel = computed(() => {
       return t(prefixKey('billingModePerRequest'))
     case BILLING_MODE_IMAGE:
       return t(prefixKey('billingModeImage'))
+    case BILLING_MODE_VIDEO_TOKEN:
+      return t(prefixKey('billingModeVideoToken'))
     case BILLING_MODE_VIDEO:
       return t(prefixKey('billingModeVideo'))
     default:

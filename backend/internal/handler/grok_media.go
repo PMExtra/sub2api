@@ -177,6 +177,10 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 		return
 	}
 
+	if isGrokVideoCreateEndpoint(endpoint) {
+		requestInfo.Resolution = h.gatewayService.ResolveVideoBillingResolution(c.Request.Context(), apiKey, routingModel, requestInfo.Resolution)
+	}
+
 	// 余额模式在途预留（与计费同口径估算；计费任务扣减余额缓存后才释放）。
 	inflightDone, inflightErr := reserveInflightBalance(c, h.billingCacheService, h.gatewayService, apiKey, subscription, grokMediaInflightEstimate(endpoint, routingModel, requestInfo, body))
 	if inflightErr != nil {
@@ -509,8 +513,9 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 				Model:                requestModel,
 				BillingModel:         firstNonEmptyString(result.BillingModel, requestModel),
 				UpstreamModel:        result.UpstreamModel,
-				VideoResolution:      result.VideoResolution,
-				VideoDurationSeconds: result.VideoDurationSeconds,
+				VideoResolution:      requestInfo.Resolution,
+				HasVideoInput:        requestInfo.HasVideoInput,
+				VideoDurationSeconds: requestInfo.DurationSeconds,
 				OriginalModel:        clientRequestedModel(c, requestModel),
 				// Wall-clock start for usage duration_ms: create accepted → first done discovery.
 				CreatedAt: videoCreateStartedAt,
@@ -647,7 +652,7 @@ func prepareGrokVideoCompletionBilling(
 		reqLog.Warn("grok_media.video_pending_billing_load_failed", zap.String("request_id", taskRequestID), zap.Error(loadErr))
 	}
 	if pending == nil {
-		// Status omits resolution; without pending we would silently default to 480p and underbill.
+		// Status omits resolution; without pending we would lose the original billing resolution.
 		// Allow billing only when official status carries duration (still may default resolution).
 		if statusResult.VideoDurationSeconds <= 0 {
 			reqLog.Error("grok_media.video_billing_skipped_missing_pending",
@@ -659,7 +664,7 @@ func prepareGrokVideoCompletionBilling(
 		reqLog.Error("grok_media.video_billing_without_pending",
 			zap.String("request_id", taskRequestID),
 			zap.Int("status_duration_seconds", statusResult.VideoDurationSeconds),
-			zap.String("note", "resolution falls back to default 480p; investigate pending store failures"),
+			zap.String("note", "resolution falls back to the configured default; investigate pending store failures"),
 		)
 	}
 	claimed, err := h.gatewayService.ClaimGrokVideoBilling(ctx, taskRequestID, subject.UserID, apiKey.ID)
@@ -684,6 +689,7 @@ func prepareGrokVideoCompletionBilling(
 			merged.UpstreamModel = pending.UpstreamModel
 		}
 		// Official status omits resolution — always prefer create request.
+		merged.HasVideoInput = pending.HasVideoInput
 		if strings.TrimSpace(pending.VideoResolution) != "" {
 			merged.VideoResolution = pending.VideoResolution
 		}
@@ -707,8 +713,7 @@ func prepareGrokVideoCompletionBilling(
 	merged.VideoCount = 1
 	// Pure video: do not keep legacy ImageCount (avoids image-path heuristics).
 	merged.ImageCount = 0
-	// Official default resolution is 480p when the create request omitted it.
-	merged.VideoResolution = service.NormalizeVideoBillingResolutionOrDefault(merged.VideoResolution)
+	merged.VideoResolution = h.gatewayService.ResolveVideoBillingResolution(ctx, apiKey, merged.BillingModel, merged.VideoResolution)
 	// Official default duration is 8s when neither status nor create provided it.
 	merged.VideoDurationSeconds = service.NormalizeVideoBillingDurationSecondsOrDefault(merged.VideoDurationSeconds)
 	// E2E latency for async video: create accept → this discovery of done+url.
@@ -775,7 +780,7 @@ func recordGrokMediaUsage(
 	}
 	requestPayloadHash := service.HashUsageRequestPayload(payloadForHash)
 	// This path only submits generated images and claimed video completions.
-	// Seedance bills completion tokens with VideoCount == 0, so the generic
+	// Token-priced Seedance bills completion tokens with VideoCount == 0, so the generic
 	// media-count check would silently drop a claimed task on queue overflow.
 	h.submitMandatoryUsageRecordTask(c.Request.Context(), func(ctx context.Context) {
 		if err := h.gatewayService.RecordUsage(ctx, &service.OpenAIRecordUsageInput{

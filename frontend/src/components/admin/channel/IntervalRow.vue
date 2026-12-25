@@ -69,6 +69,23 @@
       </div>
     </template>
 
+    <template v-else-if="mode === 'video'">
+      <label class="flex-1 text-xs text-gray-400">
+        {{ t('admin.channels.form.resolution') }}
+        <select class="input mt-0.5 text-xs" :value="interval.tier_label"
+          @change="emitField('tier_label', ($event.target as HTMLSelectElement).value)">
+          <option v-for="tier in VIDEO_TIERS" :key="tier" :value="tier">
+            {{ tier.split(':')[0] }} · {{ t(tier.endsWith(':video') ? 'admin.channels.form.videoInput' : 'admin.channels.form.videoBase') }}
+          </option>
+        </select>
+      </label>
+      <label class="flex-1 text-xs text-gray-400">
+        {{ t('admin.channels.form.videoSecondPrice') }}
+        <input type="number" min="0" step="any" class="input mt-0.5 text-xs" :value="interval.per_request_price"
+          @input="emitField('per_request_price', ($event.target as HTMLInputElement).value)" />
+      </label>
+    </template>
+
     <!-- Per-request / Image mode: tier label + context range + price -->
     <template v-else>
       <div class="w-24">
@@ -102,6 +119,7 @@
 </template>
 
 <script setup lang="ts">
+import { VIDEO_TIERS } from '@/constants/channel'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'

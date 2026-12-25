@@ -277,6 +277,24 @@ func TestChannelToResponse_MultipleEntries(t *testing.T) {
 // 2. pricingRequestToService
 // ---------------------------------------------------------------------------
 
+func TestPricingRequestVideoModes(t *testing.T) {
+	for _, mode := range []string{"video", "video_token"} {
+		req := channelModelPricingRequest{Models: []string{"doubao-seedance"}, BillingMode: mode}
+		if mode == "video_token" {
+			req.OutputPrice = float64Ptr(0.00001)
+		} else {
+			req.PerRequestPrice = float64Ptr(0.1)
+			req.DefaultVideoResolution = "1080p"
+		}
+		require.NoError(t, binding.Validator.ValidateStruct(req))
+		rows := pricingRequestToService([]channelModelPricingRequest{req}, true)
+		resp := pricingToResponse(&rows[0])
+		require.Equal(t, mode, resp.BillingMode)
+		require.Equal(t, req.OutputPrice, resp.OutputPrice)
+		require.Equal(t, req.DefaultVideoResolution, resp.DefaultVideoResolution)
+	}
+}
+
 func TestPricingRequestToService_Defaults(t *testing.T) {
 	tests := []struct {
 		name      string

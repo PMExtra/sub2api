@@ -199,6 +199,16 @@
           />
         </div>
 
+        <div v-else-if="entry.billing_mode === 'video_token'" class="mt-3">
+          <label class="block text-xs font-medium text-gray-500 dark:text-gray-400">
+            {{ t('admin.channels.form.videoTokenPrice') }} ($/MTok)
+            <input type="number" step="any" min="0" required class="input mt-1 block w-48 text-sm"
+              data-testid="video-token-price" :value="entry.output_price"
+              @input="emitField('output_price', ($event.target as HTMLInputElement).value)" />
+          </label>
+          <p class="mt-2 text-xs text-gray-500">{{ t('admin.channels.form.videoTokenHint') }}</p>
+        </div>
+
         <!-- Per-request mode -->
         <div v-else-if="entry.billing_mode === 'per_request'">
           <!-- Default per-request price -->
@@ -237,7 +247,17 @@
 
         <!-- Image/video mode -->
         <div v-else-if="entry.billing_mode === 'image' || entry.billing_mode === 'video'">
-          <!-- Default image price (per-request, same as per_request mode) -->
+          <label v-if="entry.billing_mode === 'video' && enableDefaultVideoResolution" class="mt-3 block text-xs font-medium text-gray-500 dark:text-gray-400">
+            {{ t('admin.channels.form.defaultVideoResolution') }}
+            <select
+              class="input mt-1 block w-48 text-sm"
+              data-testid="default-video-resolution"
+              :value="entry.default_video_resolution || '720p'"
+              @change="emitField('default_video_resolution', ($event.target as HTMLSelectElement).value)"
+            >
+              <option v-for="resolution in VIDEO_RESOLUTIONS" :key="resolution" :value="resolution">{{ resolution }}</option>
+            </select>
+          </label>
           <label class="mt-3 block text-xs font-medium text-gray-500 dark:text-gray-400">
             {{ entry.billing_mode === 'video' ? t('admin.channels.form.defaultVideoPrice') : t('admin.channels.form.defaultImagePrice') }}
             <span class="ml-1 font-normal text-gray-400">$</span>
@@ -247,12 +267,12 @@
               type="number" step="any" min="0" class="input text-sm" :placeholder="t('admin.channels.form.pricePlaceholder')" />
           </div>
 
-          <!-- Image tiers -->
+          <p v-if="entry.billing_mode === 'video'" class="mt-2 text-xs text-gray-500">{{ t('admin.channels.form.videoFallback') }}</p>
           <div class="mt-3 flex items-center justify-between">
             <label class="text-xs font-medium text-gray-500 dark:text-gray-400">
               {{ entry.billing_mode === 'video' ? t('admin.channels.form.videoTiers') : t('admin.channels.form.imageTiers') }}
             </label>
-            <button type="button" @click="addMediaTier" class="text-xs text-primary-600 hover:text-primary-700">
+            <button type="button" :disabled="entry.billing_mode === 'video' && (entry.intervals?.length ?? 0) >= VIDEO_TIERS.length" @click="addMediaTier" class="text-xs text-primary-600 hover:text-primary-700">
               + {{ t('admin.channels.form.addTier') }}
             </button>
           </div>
@@ -319,7 +339,7 @@ import ModelTagInput from './ModelTagInput.vue'
 import TimePricingSection from './TimePricingSection.vue'
 import type { PricingFormEntry, IntervalFormEntry } from './types'
 import { perTokenToMTok, getPlatformTagClass, isValidPositiveMultiplier, validateReasoningEffortMultipliers } from './types'
-import { REASONING_EFFORT_LEVELS, type ReasoningEffortLevel } from '@/constants/channel'
+import { VIDEO_RESOLUTIONS, VIDEO_TIERS, REASONING_EFFORT_LEVELS, type ReasoningEffortLevel } from '@/constants/channel'
 import type { BillingMode } from '@/api/admin/channels'
 import channelsAPI from '@/api/admin/channels'
 
@@ -329,6 +349,7 @@ const props = withDefaults(defineProps<{
   entry: PricingFormEntry
   platform?: string
   hideTokenIntervals?: boolean
+  enableDefaultVideoResolution?: boolean
   enableTimePricing?: boolean
   enableTierMultipliers?: boolean
 }>(), {
@@ -349,6 +370,7 @@ const billingModeOptions = computed(() => [
   { value: 'token', label: t('admin.channels.billingMode.token') },
   { value: 'per_request', label: t('admin.channels.billingMode.perRequest') },
   { value: 'image', label: t('admin.channels.billingMode.image') },
+  { value: 'video_token', label: t('admin.channels.billingMode.videoToken') },
   { value: 'video', label: t('admin.channels.billingMode.video') }
 ])
 
@@ -393,10 +415,10 @@ function addInterval() {
 function addMediaTier() {
   const intervals = [...(props.entry.intervals || [])]
   const labels = props.entry.billing_mode === 'video'
-    ? ['480p', '720p', '1080p']
+    ? VIDEO_TIERS
     : ['1K', '2K', '4K', '8K', 'HD']
   intervals.push({
-    min_tokens: 0, max_tokens: null, tier_label: labels[intervals.length] || '',
+    min_tokens: 0, max_tokens: null, tier_label: labels.find(label => !intervals.some(iv => iv.tier_label === label)) || '',
     input_price: null, output_price: null, cache_write_price: null,
     cache_write_1h_price: null,
     cache_write_12h_price: null,
