@@ -2,6 +2,7 @@ import type { GroupPlatform } from '@/types'
 import { CLAUDE_CODE_PROMPT_CACHE_ENV } from '@/utils/claudeCodeConfig'
 import { buildCodexApiKeyAuthConfig } from '@/utils/codexAuthConfig'
 import { getCodexDefaultModel } from '@/constants/codexConfig'
+import { buildOpenAICodexConfig } from '@/utils/openaiCodexConfig'
 
 export type CcSwitchClientType = 'claude' | 'gemini' | 'codex-http' | 'codex-websocket'
 
@@ -15,6 +16,7 @@ export interface CcSwitchImportDeeplinkInput {
   baseUrl: string
   platform?: GroupPlatform | null
   codexConfigDefaultModel?: string
+  codexConfigReviewModel?: string
   clientType: CcSwitchClientType
   providerName: string
   apiKey: string
@@ -148,19 +150,27 @@ export function buildCcSwitchImportDeeplink(input: CcSwitchImportDeeplinkInput):
       }
     })
   } else if (config.app === 'codex') {
-    // CC Switch's embedded-config import preserves provider auth and headers.
-    // It deliberately leaves global [features] settings to the user.
-    const transport = input.clientType === 'codex-http' || input.clientType === 'codex-websocket'
-      ? `supports_websockets = ${input.clientType === 'codex-websocket'}\n`
-      : ''
-    const codexConfig = `model_provider = "sub2api"
+    const supportsWebsockets = input.clientType === 'codex-http' || input.clientType === 'codex-websocket'
+      ? input.clientType === 'codex-websocket'
+      : undefined
+    const codexConfig = input.platform === 'openai'
+      ? buildOpenAICodexConfig({
+          target: 'ccswitch',
+          baseUrl: config.endpoint,
+          model: config.model,
+          reviewModel: input.codexConfigReviewModel?.trim(),
+          apiKey: input.apiKey,
+          authMode: 'api-key',
+          supportsWebsockets
+        })
+      : `model_provider = "sub2api"
 ${config.model ? `model = ${JSON.stringify(config.model)}\n` : ''}web_search = "live"
 
 [model_providers.sub2api]
 name = "Sub2API"
 base_url = ${JSON.stringify(config.endpoint)}
 wire_api = "responses"
-${transport}${buildCodexApiKeyAuthConfig(input.apiKey)}
+${supportsWebsockets === undefined ? '' : `supports_websockets = ${supportsWebsockets}\n`}${buildCodexApiKeyAuthConfig(input.apiKey)}
 `
     payload = JSON.stringify({ config: codexConfig })
   }

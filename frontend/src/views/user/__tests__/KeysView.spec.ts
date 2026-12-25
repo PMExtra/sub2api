@@ -336,10 +336,15 @@ describe('user KeysView column settings', () => {
         expect(params.has('config')).toBe(false)
       } else {
         const { config } = JSON.parse(atob(params.get('config') || '')) as { config: string }
-        const [, provider] = config.split('[model_providers.sub2api]\n')
+        const [, provider, features] = config.split(/\[model_providers\.sub2api\]\n|\[features\]\n/)
         expect(provider).toContain(`\nsupports_websockets = ${webSocket}\n`)
         expect(provider).toContain(`base_url = "${window.location.origin}"`)
         expect(provider).toContain('experimental_bearer_token = "sk-test-key"')
+        expect(provider).toContain('"x-openai-actor-authorization" = "local-image-extension"')
+        expect(features).toContain('image_generation = true')
+        expect(features).toContain('api_key_model_discovery = true')
+        expect(features).toContain('goals = true')
+        expect(features.includes('responses_websockets_v2 = true')).toBe(webSocket)
       }
     } finally {
       open.mockRestore()
@@ -380,7 +385,12 @@ describe('user KeysView column settings', () => {
 
       if (app === 'claude' || app === 'gemini') {
         expect(params.get('endpoint')).toBe(window.location.origin)
-        expect(params.has('config')).toBe(false)
+        if (app === 'claude') {
+          const { env } = JSON.parse(atob(params.get('config') || ''))
+          expect(env.CLAUDE_CODE_PROMPT_CACHE_TTL).toBe('1h')
+        } else {
+          expect(params.has('config')).toBe(false)
+        }
       } else {
         const { config } = JSON.parse(atob(params.get('config') || '')) as { config: string }
         const [, provider] = config.split('[model_providers.sub2api]\n')
