@@ -109,3 +109,47 @@ func TestSeedanceBillingAfterClaim(t *testing.T) {
 		})
 	}
 }
+
+func TestSeedanceDefaultVideoBillingAfterClaim(t *testing.T) {
+	cfg := &config.Config{}
+	billing := service.NewBillingService(cfg, nil)
+	bindings := &asyncVideoBindings{released: make(chan error, 1)}
+	logs := &openAIWSUsageHandlerUsageLogRepoStub{created: make(chan *service.UsageLog, 1)}
+	repo := &asyncVideoBillingRepo{applied: make(chan string, 1)}
+	gateway := service.NewOpenAIGatewayService(nil, logs, repo, nil, nil, nil, bindings, cfg, nil, nil,
+		billing, nil, nil, nil, &service.DeferredService{}, nil, nil, service.NewModelPricingResolver(nil, billing), nil, nil, nil, nil)
+	handler := &OpenAIGatewayHandler{gatewayService: gateway}
+	c, _ := grokMediaSlotContext(t.Context(), false)
+	key, _ := middleware.GetAPIKeyFromContext(c)
+	subject, _ := middleware.GetAuthSubjectFromContext(c)
+	id := service.SeedanceTaskKey("official")
+	pending := service.GrokVideoPendingBilling{Model: "dreamina-seedance-2-6-261215", VideoResolution: "4k", HasVideoInput: true, VideoDurationSeconds: 20}
+	require.NoError(t, gateway.StoreGrokVideoPendingBilling(t.Context(), id, subject.UserID, key.ID, pending))
+	result := &service.OpenAIForwardResult{ResponseID: id}
+	claim := func() *service.OpenAIForwardResult {
+		return prepareSeedanceCompletionBilling(t.Context(), handler, key, subject, id, result)
+	}
+	require.Nil(t, claim())
+	result.Usage.OutputTokens = 12345
+	bill := claim()
+	require.NotNil(t, bill)
+	require.NotNil(t, bill.SeedancePricing)
+	require.True(t, bill.HasVideoInput)
+	require.Equal(t, "4k", bill.VideoResolution)
+	require.Equal(t, 20, bill.VideoDurationSeconds)
+	key.Group.VideoRateIndependent = true
+	key.Group.VideoRateMultiplier = 0.8
+	account := &service.Account{ID: 1, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey}
+	require.NoError(t, gateway.RecordUsage(t.Context(), &service.OpenAIRecordUsageInput{
+		Result: bill, APIKey: key, User: key.User, Account: account,
+	}))
+	require.Len(t, repo.applied, 1)
+	require.Len(t, logs.created, 1)
+	log := <-logs.created
+	require.Equal(t, "video_token", *log.BillingMode)
+	require.Equal(t, "4k", *log.VideoResolution)
+	require.Equal(t, 20, *log.VideoDurationSeconds)
+	require.InDelta(t, 12345*3.2e-6, *log.AccountStatsCost, 1e-12)
+	require.InDelta(t, 12345*3.2e-6*0.8, log.ActualCost, 1e-12)
+	require.Nil(t, claim())
+}

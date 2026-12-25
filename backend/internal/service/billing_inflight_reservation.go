@@ -387,6 +387,9 @@ type InflightEstimateRequest struct {
 	// SearchCalls 叠加的搜索次数（按分组 search_price_per_1k 计）。
 	SearchCalls int
 	// 视频：分辨率与时长（秒）。
+	HasVideoInput        bool
+	Seedance             bool
+	SeedanceUnitPrice    *float64
 	VideoResolution      string
 	VideoDurationSeconds int
 	// 音频：模式（tts/stt/realtime）与计量单位（百万字符/小时/分钟）。
@@ -504,7 +507,7 @@ func inflightPricingAt(ctx context.Context) time.Time {
 	return timezone.Now()
 }
 
-func (d inflightEstimateDeps) rates(ctx context.Context, apiKey *APIKey, pricingAt time.Time) (text, image float64) {
+func (d inflightEstimateDeps) rates(ctx context.Context, apiKey *APIKey, pricingAt time.Time) (text, image, base float64) {
 	rate := 1.0
 	if d.cfg != nil && d.cfg.Default.RateMultiplier > 0 {
 		rate = d.cfg.Default.RateMultiplier
@@ -515,7 +518,8 @@ func (d inflightEstimateDeps) rates(ctx context.Context, apiKey *APIKey, pricing
 			rate = d.userGroupRate(ctx, apiKey.User.ID, *apiKey.GroupID, rate)
 		}
 	}
-	return computePeakAwareMultipliers(apiKey, rate, pricingAt)
+	text, image = computePeakAwareMultipliers(apiKey, rate, pricingAt)
+	return text, image, rate
 }
 
 func tokenCounts(cfg config.InflightReservationConfig, bodyBytes, maxTokens int) (int, int) {
@@ -705,6 +709,11 @@ func (d inflightEstimateDeps) estimateOne(ctx context.Context, apiKey *APIKey, m
 			cost = tokenCost()
 		}
 	case InflightEstimateVideo:
+		if req.Seedance {
+			// A plain-token Seedance card uses the existing text estimate.
+			cost = tokenCost()
+			break
+		}
 		if perRequestMode {
 			cost = maxPerRequestPrice(resolved) * float64(units) * math.Max(textRate, imageRate)
 		}
@@ -760,7 +769,20 @@ func (d inflightEstimateDeps) estimate(ctx context.Context, apiKey *APIKey, req 
 		return 0, true
 	}
 	pricingAt := inflightPricingAt(ctx)
-	textRate, imageRate := d.rates(ctx, apiKey, pricingAt)
+	textRate, imageRate, baseRate := d.rates(ctx, apiKey, pricingAt)
+	if req.Seedance && req.SeedanceUnitPrice != nil {
+		// Use the validated request tier. Explicit free prices are not missing prices.
+		tokens := estimateSeedanceTokens(req.VideoResolution, req.VideoDurationSeconds, req.HasVideoInput)
+		unit := (*req.SeedanceUnitPrice) * resolveVideoRateMultiplier(apiKey, baseRate)
+		if tokens == 0 && unit != 0 {
+			return 0, false
+		}
+		cost := tokens * unit
+		if cost == 0 || validCost(cost) {
+			return cost, true
+		}
+		return 0, false
+	}
 	if textRate <= 0 && imageRate <= 0 {
 		// 免费分组：不计费，也无需预留。
 		return 0, true
