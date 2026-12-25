@@ -182,6 +182,7 @@
       </div>
 
       <template v-if="activeTab === 'usage'">
+        <PendingVideos :filters="normalizedFilters" :loading="loading" @settled="refreshData" />
         <UsageTable
           :data="usageLogs"
           :loading="loading"
@@ -234,6 +235,7 @@ import Pagination from '@/components/common/Pagination.vue'
 import Select, { type SelectOption } from '@/components/common/Select.vue'
 import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import UsageStatsCards from '@/components/admin/usage/UsageStatsCards.vue'
+import PendingVideos from '@/components/usage/PendingVideos.vue'
 import UsageTable from '@/components/admin/usage/UsageTable.vue'
 import ModelDistributionChart from '@/components/charts/ModelDistributionChart.vue'
 import GroupDistributionChart from '@/components/charts/GroupDistributionChart.vue'

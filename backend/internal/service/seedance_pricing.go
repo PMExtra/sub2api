@@ -214,3 +214,22 @@ func (s *OpenAIGatewayService) seedanceStatsCost(ctx context.Context, groupID, a
 	}
 	return nil
 }
+
+// ApplySeedanceCompletionPricing keeps polling and durable settlement on the same tariff.
+func (s *OpenAIGatewayService) ApplySeedanceCompletionPricing(ctx context.Context, key *APIKey, result *OpenAIForwardResult, pending *GrokVideoPendingBilling) error {
+	if result.Usage.OutputTokens <= 0 {
+		return fmt.Errorf("completed Seedance task missing completion tokens")
+	}
+	pricing, err := s.SeedancePricing(ctx, key, result.BillingModel)
+	if err != nil || pricing == nil {
+		return err
+	}
+	result.SeedancePricing = pricing
+	result.VideoCount = 1
+	result.VideoResolution = firstNonEmpty(result.VideoResolution, pending.VideoResolution, pricing.DefaultVideoResolution)
+	result.HasVideoInput = pending.HasVideoInput
+	if result.VideoDurationSeconds <= 0 {
+		result.VideoDurationSeconds = pending.VideoDurationSeconds
+	}
+	return nil
+}

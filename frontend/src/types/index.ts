@@ -1845,6 +1845,9 @@ export type ImageSizeSource = 'output' | 'input' | 'default' | 'legacy'
 export type ImageSizeBreakdown = Record<string, number>
 
 export interface UsageLog {
+  settlement_status?: 'pending'
+  frozen_amount?: number
+  wait_seconds?: number
   id: number
   user_id: number
   api_key_id: number
@@ -2306,6 +2309,7 @@ export interface UserErrorListParams {
 }
 
 export interface UsageQueryParams {
+  pending_videos?: boolean
   page?: number
   page_size?: number
   api_key_id?: number
