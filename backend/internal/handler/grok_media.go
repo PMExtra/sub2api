@@ -167,18 +167,70 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 	if quotaPlatform == "" {
 		quotaPlatform = platform
 	}
-	if err := h.billingCacheService.CheckBillingEligibility(c.Request.Context(), apiKey.User, apiKey, apiKey.Group, subscription, quotaPlatform); err != nil {
-		reqLog.Info("grok_media.billing_eligibility_check_failed", zap.Error(err))
-		status, code, message, retryAfter := billingErrorDetails(err)
-		if retryAfter > 0 {
-			c.Header("Retry-After", strconv.Itoa(retryAfter))
+	var held, creating *service.VideoHold
+	if endpoint.IsVideoLookupRequest() {
+		held, err = h.gatewayService.FindVideoHold(c.Request.Context(), apiKey, requestID)
+		if err != nil {
+			h.errorResponse(c, 503, "billing_service_error", "Video task lookup unavailable")
+			return
 		}
-		h.errorResponse(c, status, code, message)
-		return
+	}
+	if held == nil {
+		if err := h.billingCacheService.CheckBillingEligibility(c.Request.Context(), apiKey.User, apiKey, apiKey.Group, subscription, quotaPlatform); err != nil {
+			reqLog.Info("grok_media.billing_eligibility_check_failed", zap.Error(err))
+			status, code, message, retryAfter := billingErrorDetails(err)
+			if retryAfter > 0 {
+				c.Header("Retry-After", strconv.Itoa(retryAfter))
+			}
+			h.errorResponse(c, status, code, message)
+			return
+		}
 	}
 
-	// 余额模式在途预留（与计费同口径估算；计费任务扣减余额缓存后才释放）。
-	inflightDone, inflightErr := reserveInflightBalance(c, h.billingCacheService, h.gatewayService, apiKey, subscription, grokMediaInflightEstimate(endpoint, routingModel, requestInfo, body))
+	if endpoint == service.SeedanceEndpointCreate {
+		if err := h.gatewayService.PrepareSeedanceBilling(c.Request.Context(), apiKey, &requestInfo); err != nil {
+			h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+			return
+		}
+	}
+
+	estimate := grokMediaInflightEstimate(endpoint, routingModel, requestInfo, body)
+	inflightDone := inflightNoop
+	var inflightErr error
+	var pending service.GrokVideoPendingBilling
+	if isGrokVideoCreateEndpoint(endpoint) {
+		pending = service.GrokVideoPendingBilling{
+			Model:                requestModel,
+			VideoResolution:      requestInfo.Resolution,
+			HasVideoInput:        requestInfo.HasVideoInput,
+			VideoDurationSeconds: requestInfo.DurationSeconds,
+			OriginalModel:        clientRequestedModel(c, requestModel),
+			CreatedAt:            service.GrokVideoPendingCreatedAtNow(),
+			QuotaPlatform:        quotaPlatform,
+			InboundEndpoint:      GetInboundEndpoint(c),
+		}
+		creating, inflightErr = h.gatewayService.ReserveVideoHold(c.Request.Context(), apiKey, estimate, endpoint.IsSeedance(), subscription, pending)
+		if errors.Is(inflightErr, service.ErrVideoPendingLimit) {
+			h.errorResponse(c, 429, "rate_limit_exceeded", "Too many unsettled video tasks")
+			return
+		}
+		if inflightErr != nil && !errors.Is(inflightErr, service.ErrInsufficientBalance) {
+			reqLog.Error("video.reserve_failed", zap.Error(inflightErr))
+			h.errorResponse(c, 503, "billing_service_error", "Cannot reserve video cost")
+			return
+		}
+		if creating != nil {
+			defer func() {
+				if creating.TaskID == "" {
+					if releaseErr := h.gatewayService.ReleaseVideoHold(c.Request.Context(), creating); releaseErr != nil {
+						reqLog.Error("video.release_failed", zap.Error(releaseErr))
+					}
+				}
+			}()
+		}
+	} else if held == nil {
+		inflightDone, inflightErr = reserveInflightBalance(c, h.billingCacheService, h.gatewayService, apiKey, subscription, estimate)
+	}
 	if inflightErr != nil {
 		status, code, message, retryAfter := billingErrorDetails(inflightErr)
 		if retryAfter > 0 {
@@ -197,9 +249,13 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 	boundLookupAccountID := int64(0)
 	if endpoint.IsVideoLookupRequest() {
 		sessionHash = service.GrokMediaVideoRequestSessionHash(requestID, subject.UserID, apiKey.ID)
-		boundLookupAccountID, err = h.gatewayService.ResolveGrokMediaVideoRequestAccount(
-			c.Request.Context(), apiKey.GroupID, requestID, subject.UserID, apiKey.ID,
-		)
+		if held != nil {
+			boundLookupAccountID = held.AccountID
+		} else {
+			boundLookupAccountID, err = h.gatewayService.ResolveGrokMediaVideoRequestAccount(
+				c.Request.Context(), apiKey.GroupID, requestID, subject.UserID, apiKey.ID,
+			)
+		}
 		if err != nil || boundLookupAccountID <= 0 {
 			reqLog.Info("grok_media.video_lookup_owner_binding_missing", zap.Error(err))
 			h.errorResponse(c, http.StatusNotFound, "not_found_error", "Video request not found")
@@ -220,10 +276,6 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 	var oauth429FailoverState service.OpenAIOAuth429FailoverState
 	mediaEligibilityRejected := false
 	switchCount := 0
-	videoCreateStartedAt := ""
-	if isGrokVideoCreateEndpoint(endpoint) {
-		videoCreateStartedAt = service.GrokVideoPendingCreatedAtNow()
-	}
 	maxAccountSwitches := h.maxAccountSwitches
 	if maxAccountSwitches <= 0 {
 		maxAccountSwitches = 3
@@ -395,10 +447,27 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 		writerSizeBeforeForward := c.Writer.Size()
 		result, err := func() (*service.OpenAIForwardResult, error) {
 			defer releaseAccount()
-			if endpoint.IsSeedance() {
-				return h.gatewayService.ForwardSeedance(requestCtx, c, account, endpoint, requestID, body)
+			// Ark DELETE can remove the status of a completed job. Settle it
+			// before the only authoritative usage record disappears.
+			if endpoint == service.SeedanceEndpointDelete && held != nil && held.State == "active" {
+				status, statusErr := h.gatewayService.ForwardSeedance(requestCtx, nil, account, service.SeedanceEndpointStatus, requestID, nil)
+				if statusErr != nil {
+					return nil, statusErr
+				}
+				if status.SeedanceSucceeded || status.VideoTaskFailed {
+					if settleErr := h.gatewayService.FinishVideoHold(requestCtx, held, apiKey, account, status, h.apiKeyService); settleErr != nil {
+						return nil, settleErr
+					}
+					held = nil
+				} else if !status.SeedanceQueued {
+					h.errorResponse(c, http.StatusConflict, "invalid_request_error", "Only queued tasks can be cancelled")
+					return nil, errors.New("video task cannot be cancelled")
+				}
 			}
-			return h.gatewayService.ForwardGrokMedia(requestCtx, c, account, endpoint, requestID, body, contentType)
+			if endpoint.IsSeedance() {
+				return h.gatewayService.ForwardSeedance(requestCtx, c, account, endpoint, requestID, body, creating)
+			}
+			return h.gatewayService.ForwardGrokMedia(requestCtx, c, account, endpoint, requestID, body, contentType, creating)
 		}()
 
 		forwardDurationMs := time.Since(forwardStart).Milliseconds()
@@ -492,6 +561,19 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 		}
 
 		h.gatewayService.ReportOpenAIAccountScheduleResult(account, grokMediaScheduleModel(account, routingModel, result), true, nil)
+		if creating != nil {
+			return
+		}
+		if held != nil {
+			if held.State == "active" && (result.VideoTaskFailed || result.SeedanceSucceeded || result.VideoCount > 0) {
+				h.submitMandatoryUsageRecordTask(requestCtx, func(ctx context.Context) {
+					if err := h.gatewayService.FinishVideoHold(ctx, held, apiKey, account, result, h.apiKeyService); err != nil {
+						reqLog.Error("video.settlement_failed", zap.Error(err))
+					}
+				})
+			}
+			return
+		}
 		if isGrokVideoCreateEndpoint(endpoint) && strings.TrimSpace(result.ResponseID) != "" {
 			if err := h.gatewayService.BindGrokMediaVideoRequestAccount(
 				requestCtx, apiKey.GroupID, result.ResponseID, subject.UserID, apiKey.ID, account.ID,
@@ -505,16 +587,8 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 			// Defer billing until status polling observes video.url. Persist create-time
 			// model/duration/resolution so status can still price if upstream omits them.
 			// Retry once: missing pending causes silent underpricing (status omits resolution).
-			pending := service.GrokVideoPendingBilling{
-				Model:                requestModel,
-				BillingModel:         firstNonEmptyString(result.BillingModel, requestModel),
-				UpstreamModel:        result.UpstreamModel,
-				VideoResolution:      result.VideoResolution,
-				VideoDurationSeconds: result.VideoDurationSeconds,
-				OriginalModel:        clientRequestedModel(c, requestModel),
-				// Wall-clock start for usage duration_ms: create accepted → first done discovery.
-				CreatedAt: videoCreateStartedAt,
-			}
+			pending.BillingModel = firstNonEmptyString(result.BillingModel, requestModel)
+			pending.UpstreamModel = result.UpstreamModel
 			if err := h.gatewayService.StoreGrokVideoPendingBilling(requestCtx, result.ResponseID, subject.UserID, apiKey.ID, pending); err != nil {
 				reqLog.Warn("grok_media.store_video_pending_billing_failed_retrying",
 					zap.Int64("account_id", account.ID),

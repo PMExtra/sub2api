@@ -1996,6 +1996,7 @@ func applyChannelTokenPriceOverrides(pricing *ModelPricing, channelPricing *Chan
 
 // CostInput 统一计费输入
 type CostInput struct {
+	HasVideoInput             bool
 	Ctx                       context.Context
 	Model                     string
 	GroupID                   *int64 // 用于渠道定价查找
@@ -2018,7 +2019,7 @@ type CostInput struct {
 // CalculateCostUnified 统一计费入口，支持三种计费模式。
 // 使用 ModelPricingResolver 解析定价，然后根据 BillingMode 分发计算。
 func (s *BillingService) CalculateCostUnified(input CostInput) (*CostBreakdown, error) {
-	if input.Resolver == nil {
+	if input.Resolver == nil && (input.Resolved == nil || input.Resolved.Mode != BillingModeVideoToken) {
 		// 无 Resolver，回退到旧路径
 		applyLongContextBilling := true
 		if input.LongContextBillingEnabled != nil {
@@ -2051,6 +2052,16 @@ func (s *BillingService) CalculateCostUnified(input CostInput) (*CostBreakdown, 
 	var breakdown *CostBreakdown
 	var err error
 	switch resolved.Mode {
+	case BillingModeVideoToken:
+		if resolved.channelPricing == nil || input.Tokens.OutputTokens <= 0 {
+			return nil, fmt.Errorf("video_token requires pricing and completion tokens")
+		}
+		unit, err := seedanceUnit(resolved.channelPricing, input.SizeTier, input.HasVideoInput)
+		if err != nil {
+			return nil, err
+		}
+		total := float64(input.Tokens.OutputTokens) * unit
+		breakdown = &CostBreakdown{OutputCost: total, TotalCost: total, ActualCost: total * input.RateMultiplier}
 	case BillingModePerRequest, BillingModeImage, BillingModeVideo:
 		breakdown, err = s.calculatePerRequestCost(resolved, input)
 		if err == nil && resolved.channelPricing != nil {

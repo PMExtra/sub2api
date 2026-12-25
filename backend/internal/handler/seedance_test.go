@@ -34,7 +34,7 @@ func TestSeedanceHandlerLifecycleAndOwnership(t *testing.T) {
 		key.Group.Platform = service.PlatformOpenAI
 		body := ""
 		if method == http.MethodPost {
-			body = `{"model":"doubao-seedance","content":[{"type":"text","text":"waves"}]}`
+			body = `{"model":"doubao-seedance","resolution":"4k","duration":6,"content":[{"type":"text","text":"waves"},{"type":"video_url","video_url":{"url":"https://example.com/input.mp4"}}]}`
 		}
 		c.Request = httptest.NewRequest(method, "/api/v3/contents/generations/tasks", strings.NewReader(body))
 		c.Params = gin.Params{{Key: "task_id", Value: "task-ark"}}
@@ -45,6 +45,11 @@ func TestSeedanceHandlerLifecycleAndOwnership(t *testing.T) {
 	require.Equal(t, 200, w.Code, w.Body.String())
 	require.Positive(t, owner)
 	require.Len(t, bindings.pending, 1)
+	for _, data := range bindings.pending {
+		require.Contains(t, string(data), `"video_resolution":"4k"`)
+		require.Contains(t, string(data), `"has_video_input":true`)
+		require.Contains(t, string(data), `"video_duration_seconds":6`)
+	}
 	slots.assertReleased(t)
 	for _, method := range []string{http.MethodGet, http.MethodDelete} {
 		c, w = newContext(method)

@@ -92,6 +92,9 @@ func (r *ModelPricingResolver) Resolve(ctx context.Context, input PricingInput) 
 			if mode == "" {
 				mode = BillingModeToken
 			}
+			if mode == BillingModeVideoToken {
+				return r.resolveConfiguredPricing(chPricing, input.Model, PricingSourceChannel)
+			}
 			if mode == BillingModePerRequest || mode == BillingModeImage || mode == BillingModeVideo {
 				resolved := &ResolvedPricing{
 					Mode:           mode,
@@ -134,6 +137,11 @@ func (r *ModelPricingResolver) resolveConfiguredPricing(config *ChannelModelPric
 		mode = BillingModeToken
 	}
 	resolved := &ResolvedPricing{Mode: mode, Source: source, channelPricing: config}
+	if mode == BillingModeVideoToken {
+		resolved.channelPricing = seedancePricing(model, config)
+		resolved.RequestTiers = resolved.channelPricing.Intervals
+		return resolved
+	}
 	if mode == BillingModePerRequest || mode == BillingModeImage || mode == BillingModeVideo {
 		r.applyRequestTierOverrides(config, resolved)
 		return resolved
@@ -259,6 +267,8 @@ func (r *ModelPricingResolver) applyChannelOverrides(ctx context.Context, groupI
 	}
 
 	switch resolved.Mode {
+	case BillingModeVideoToken:
+		*resolved = *r.resolveConfiguredPricing(chPricing, model, PricingSourceChannel)
 	case BillingModeToken:
 		r.applyTokenOverrides(chPricing, resolved)
 	case BillingModePerRequest, BillingModeImage, BillingModeVideo:

@@ -66,6 +66,33 @@ function mountTable(
 }
 
 describe('PlazaModelPricingTable', () => {
+  it('estimates only supported video tiers per second with separate official rates', async () => {
+    const model = tokenModel({ name: 'dreamina-seedance-2-6' })
+    const tier = (tier_label: string, output_price: number) => ({
+      min_tokens: 0, max_tokens: null, tier_label, input_price: null, output_price,
+      cache_write_price: null, cache_read_price: null, per_request_price: null
+    })
+    model.pricing!.billing_mode = 'video_token'
+    model.pricing!.intervals = [tier('720p', 10e-6), tier('720p:video', 0), tier('1440p', 10e-6), tier('ultra', 100e-6)]
+    model.official_pricing!.intervals = [tier('720p', 11.7e-6), tier('720p:video', 7e-6)]
+    const wrapper = mountTable([model], 1, null, { videoRateIndependent: true, videoRateMultiplier: 0.8 })
+    const paid = wrapper.get('[data-video-price="paid"]')
+    const official = wrapper.get('[data-video-price="official"]')
+    expect(paid.text()).toContain('8.00')
+    expect(official.text()).toContain('11.70')
+    await wrapper.get('[data-video-unit="seconds"]').trigger('click')
+    expect(wrapper.find('input').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('480p')
+    expect(official.text()).toContain('0.25272')
+    expect(official.text()).toContain('0.3024')
+    expect(paid.text()).toContain('0.1728')
+    expect(paid.text()).toContain('1440p$0.6912')
+    expect(paid.text()).toContain('ultra--')
+    expect(official.text()).toContain('1440p--')
+    expect(paid.text()).toContain('0.00')
+    wrapper.unmount()
+  })
+
   it('copies the exact model ID from the clicked pricing row', async () => {
     const model = tokenModel({
       name: 'provider/Model-v2',

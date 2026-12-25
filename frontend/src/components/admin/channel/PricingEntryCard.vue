@@ -236,6 +236,10 @@
         </div>
 
         <!-- Image/video mode -->
+        <VideoTokenPricingEditor
+          v-else-if="entry.billing_mode === 'video_token'"
+          :entry="entry" @update="emit('update', $event)"
+        />
         <div v-else-if="entry.billing_mode === 'image' || entry.billing_mode === 'video'">
           <!-- Default image price (per-request, same as per_request mode) -->
           <label class="mt-3 block text-xs font-medium text-gray-500 dark:text-gray-400">
@@ -268,7 +272,7 @@
           </div>
         </div>
 
-        <div class="mt-3 border-t border-gray-200 pt-3 dark:border-dark-600" data-testid="reasoning-effort-multipliers">
+        <div v-if="entry.billing_mode !== 'video_token'" class="mt-3 border-t border-gray-200 pt-3 dark:border-dark-600" data-testid="reasoning-effort-multipliers">
           <div class="flex items-center justify-between gap-2">
             <label class="text-xs font-medium text-gray-500 dark:text-gray-400">
               {{ t('admin.channels.form.reasoningEffortMultipliers') }}
@@ -316,6 +320,7 @@ import Select from '@/components/common/Select.vue'
 import Icon from '@/components/icons/Icon.vue'
 import IntervalRow from './IntervalRow.vue'
 import ModelTagInput from './ModelTagInput.vue'
+import VideoTokenPricingEditor from './VideoTokenPricingEditor.vue'
 import TimePricingSection from './TimePricingSection.vue'
 import type { PricingFormEntry, IntervalFormEntry } from './types'
 import { perTokenToMTok, getPlatformTagClass, isValidPositiveMultiplier, validateReasoningEffortMultipliers } from './types'
@@ -329,6 +334,7 @@ const props = withDefaults(defineProps<{
   entry: PricingFormEntry
   platform?: string
   hideTokenIntervals?: boolean
+  enableVideoToken?: boolean
   enableTimePricing?: boolean
   enableTierMultipliers?: boolean
 }>(), {
@@ -349,6 +355,7 @@ const billingModeOptions = computed(() => [
   { value: 'token', label: t('admin.channels.billingMode.token') },
   { value: 'per_request', label: t('admin.channels.billingMode.perRequest') },
   { value: 'image', label: t('admin.channels.billingMode.image') },
+  ...(props.enableVideoToken ? [{ value: 'video_token', label: t('admin.channels.billingMode.videoToken') }] : []),
   { value: 'video', label: t('admin.channels.billingMode.video') }
 ])
 
@@ -434,11 +441,19 @@ async function onModelsUpdate(newModels: string[]) {
   const e = props.entry
   const hasPrice = e.input_price != null || e.output_price != null ||
                    e.cache_write_price != null || e.cache_write_1h_price != null || e.cache_write_12h_price != null || e.cache_read_price != null
-  if (hasPrice) return
+  if (hasPrice || e.billing_mode === 'video_token') return
 
   // 查询第一个新增模型的默认价格
   try {
     const result = await channelsAPI.getModelDefaultPricing(addedModels[0])
+    if (result.billing_mode === 'video_token') {
+      if (props.enableVideoToken && props.entry.billing_mode === 'token' &&
+          props.entry.models.length === 1 && props.entry.models[0] === addedModels[0] &&
+          props.entry.intervals.length === 0 && props.entry.output_price == null && props.entry.input_price == null) {
+        emit('update', { ...props.entry, billing_mode: 'video_token', time_pricing: { ...props.entry.time_pricing, periods: [] } })
+      }
+      return
+    }
     if (result.found) {
       emit('update', {
         ...props.entry,

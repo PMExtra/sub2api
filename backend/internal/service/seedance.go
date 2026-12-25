@@ -41,11 +41,18 @@ func ParseSeedanceRequest(body []byte) (GrokMediaRequestInfo, error) {
 		return info, fmt.Errorf("content must be a non-empty array")
 	}
 	info.Model = strings.TrimSpace(model.String())
+	info.Resolution = strings.ToLower(strings.TrimSpace(gjson.GetBytes(body, "resolution").String()))
+	info.SeedanceDraft = gjson.GetBytes(body, "draft").Bool()
+	info.DurationSeconds = int(gjson.GetBytes(body, "duration").Int())
 	var texts []string
 	for _, item := range content.Array() {
 		switch item.Get("type").String() {
 		case "text":
 			texts = append(texts, item.Get("text").String())
+		case "draft_task":
+			info.SeedanceDraft = true
+		case "video_url":
+			info.HasVideoInput = true
 		case "image_url":
 			info.InputImageURLs = append(info.InputImageURLs, item.Get("image_url.url").String())
 		}
@@ -72,7 +79,7 @@ func buildSeedanceURL(base string, endpoint GrokMediaEndpoint, taskID string) (s
 
 // ForwardSeedance preserves the Ark protocol, including multimodal content and
 // future fields. Only model is rewritten using the account's configured mapping.
-func (s *OpenAIGatewayService) ForwardSeedance(ctx context.Context, c *gin.Context, account *Account, endpoint GrokMediaEndpoint, taskID string, body []byte) (*OpenAIForwardResult, error) {
+func (s *OpenAIGatewayService) ForwardSeedance(ctx context.Context, c *gin.Context, account *Account, endpoint GrokMediaEndpoint, taskID string, body []byte, holds ...*VideoHold) (*OpenAIForwardResult, error) {
 	if !account.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilitySeedance) || !endpoint.IsSeedance() {
 		return nil, fmt.Errorf("seedance requires an OpenAI API key account with a custom base URL")
 	}
@@ -107,7 +114,13 @@ func (s *OpenAIGatewayService) ForwardSeedance(ctx context.Context, c *gin.Conte
 		return nil, fmt.Errorf("seedance account missing api_key")
 	}
 	started := time.Now()
-	req, err := http.NewRequestWithContext(ctx, method, target, bytes.NewReader(body))
+	requestCtx := ctx
+	if endpoint == SeedanceEndpointCreate && len(holds) > 0 && holds[0] != nil {
+		var cancel context.CancelFunc
+		requestCtx, cancel = detachUpstreamContext(ctx)
+		defer cancel()
+	}
+	req, err := http.NewRequestWithContext(requestCtx, method, target, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
@@ -142,13 +155,26 @@ func (s *OpenAIGatewayService) ForwardSeedance(ctx context.Context, c *gin.Conte
 			return nil, fmt.Errorf("seedance create response missing task ID")
 		}
 		result.ResponseID = SeedanceTaskKey(id)
+		if len(holds) > 0 {
+			if err := s.bindVideoHold(ctx, holds[0], account, result); err != nil {
+				return nil, err
+			}
+		}
 	}
 	if endpoint == SeedanceEndpointStatus {
+		result.VideoTaskFailed = videoFailed(responseBody)
+		result.SeedanceQueued = gjson.GetBytes(responseBody, "status").String() == "queued"
 		result.ResponseID = taskID
 		result.UpstreamModel = gjson.GetBytes(responseBody, "model").String()
 		if gjson.GetBytes(responseBody, "status").String() == "succeeded" {
+			result.SeedanceSucceeded = true
+			result.VideoResolution = strings.ToLower(strings.TrimSpace(gjson.GetBytes(responseBody, "resolution").String()))
+			result.VideoDurationSeconds = int(gjson.GetBytes(responseBody, "duration").Int())
 			result.Usage.OutputTokens = max(0, int(gjson.GetBytes(responseBody, "usage.completion_tokens").Int()))
 		}
+	}
+	if endpoint == SeedanceEndpointDelete {
+		result.VideoTaskFailed = videoFailed(responseBody) || resp.StatusCode == http.StatusNoContent
 	}
 	writeGrokMediaResponse(c, resp, responseBody, s.responseHeaderFilter)
 	return result, nil
