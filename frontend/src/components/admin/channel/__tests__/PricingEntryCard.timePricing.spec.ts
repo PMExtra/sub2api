@@ -1,4 +1,5 @@
-import { flushPromises, shallowMount } from '@vue/test-utils'
+import VideoTokenPricingEditor from '../VideoTokenPricingEditor.vue'
+import { flushPromises, mount, shallowMount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import PricingEntryCard from '../PricingEntryCard.vue'
 import type { PricingFormEntry } from '../types'
@@ -159,4 +160,25 @@ describe('PricingEntryCard request multipliers', () => {
       reasoning_effort_multipliers: { high: 0.5 },
     })
   })
+})
+
+it('keeps video token overrides sparse, including explicit free rates', async () => {
+  const entry = createEntry('video_token')
+  const wrapper = mount(VideoTokenPricingEditor, { props: { entry } })
+  async function sync() {
+    const entry = wrapper.emitted('update')!.at(-1)![0] as PricingFormEntry
+    await wrapper.setProps({ entry })
+    return entry
+  }
+  await wrapper.get('input[placeholder="1440p"]').setValue('1440P')
+  await wrapper.get('button').trigger('click')
+  await sync()
+  await wrapper.get('input[aria-label="1440p:video"]').setValue('0')
+  expect((await sync()).intervals).toMatchObject([{ tier_label: '1440p:video', output_price: '0' }])
+  await wrapper.get('select').setValue('1440p')
+  await sync()
+  await wrapper.get('input[aria-label="admin.channels.form.resolution"]').setValue('8k')
+  expect(await sync()).toMatchObject({ default_video_resolution: '8k', intervals: [{ tier_label: '8k:video' }] })
+  await wrapper.get('button').trigger('click')
+  expect(await sync()).toMatchObject({ default_video_resolution: '', intervals: [] })
 })

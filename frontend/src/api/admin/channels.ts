@@ -44,6 +44,7 @@ export interface ChannelModelPricing {
   platform: string
   models: string[]
   billing_mode: BillingMode
+  default_video_resolution?: string
   input_price: number | null
   output_price: number | null
   cache_write_price: number | null
@@ -175,6 +176,9 @@ export async function remove(id: number): Promise<void> {
 }
 
 export interface ModelDefaultPricing {
+  billing_mode?: BillingMode
+  intervals?: PricingInterval[]
+  default_video_resolution?: string
   found: boolean
   input_price?: number    // per-token price
   output_price?: number
