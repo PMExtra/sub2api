@@ -341,6 +341,18 @@ export default {
 
   // Usage
   usage: {
+    pendingVideos: {
+      title: '待结算视频',
+      status: '待结算',
+      submitting: '提交中',
+      wait: '已等待 {time}',
+      frozen: '已冻结 {amount}',
+      subscription: '订阅计费',
+      excluded: '暂未计入消费统计',
+      retry: '加载失败，点击重试',
+      prev: '上一页',
+      next: '下一页'
+    },
     title: '使用记录',
     description: '查看和分析您的 API 使用历史',
     costDetails: '费用明细',

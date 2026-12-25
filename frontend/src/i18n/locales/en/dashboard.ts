@@ -336,6 +336,18 @@ export default {
 
   // Usage
   usage: {
+    pendingVideos: {
+      title: 'Pending videos',
+      status: 'Pending settlement',
+      submitting: 'Submitting',
+      wait: 'Waiting {time}',
+      frozen: '{amount} frozen',
+      subscription: 'Subscription',
+      excluded: 'Excluded from usage totals until settled',
+      retry: 'Could not load tasks. Retry',
+      prev: 'Previous page',
+      next: 'Next page'
+    },
     title: 'Usage Records',
     description: 'View and analyze your API usage history',
     costDetails: 'Cost Breakdown',
