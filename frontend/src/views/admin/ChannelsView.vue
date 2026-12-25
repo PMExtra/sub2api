@@ -485,6 +485,7 @@
                   :key="idx"
                   :entry="entry"
                   :platform="section.platform"
+                  enable-video-token
                   enable-time-pricing
                   enable-tier-multipliers
                   @update="updatePricingEntry(sIdx, idx, $event)"
@@ -1214,6 +1215,7 @@ function formToAPI(): { group_ids: number[], model_pricing: ChannelModelPricing[
         image_output_price: mTokToPerToken(entry.image_output_price),
         per_request_price: entry.per_request_price != null && entry.per_request_price !== '' ? Number(entry.per_request_price) : null,
         intervals: formIntervalsToAPI(entry.intervals || []),
+        default_video_resolution: entry.billing_mode === 'video_token' ? entry.default_video_resolution : undefined,
         time_pricing: formTimePricingToAPI(entry.time_pricing)
       })
     }
@@ -1324,6 +1326,7 @@ function apiToForm(channel: Channel): PlatformSection[] {
         image_output_price: perTokenToMTok(p.image_output_price),
         per_request_price: p.per_request_price,
         intervals: apiIntervalsToForm(p.intervals || []),
+        default_video_resolution: p.default_video_resolution,
         time_pricing: apiTimePricingToForm(p.time_pricing)
       } as PricingFormEntry))
 

@@ -41,11 +41,18 @@ func ParseSeedanceRequest(body []byte) (GrokMediaRequestInfo, error) {
 		return info, fmt.Errorf("content must be a non-empty array")
 	}
 	info.Model = strings.TrimSpace(model.String())
+	info.Resolution = strings.ToLower(strings.TrimSpace(gjson.GetBytes(body, "resolution").String()))
+	info.SeedanceDraft = gjson.GetBytes(body, "draft").Bool()
+	info.DurationSeconds = int(gjson.GetBytes(body, "duration").Int())
 	var texts []string
 	for _, item := range content.Array() {
 		switch item.Get("type").String() {
 		case "text":
 			texts = append(texts, item.Get("text").String())
+		case "draft_task":
+			info.SeedanceDraft = true
+		case "video_url":
+			info.HasVideoInput = true
 		case "image_url":
 			info.InputImageURLs = append(info.InputImageURLs, item.Get("image_url.url").String())
 		}
@@ -147,6 +154,8 @@ func (s *OpenAIGatewayService) ForwardSeedance(ctx context.Context, c *gin.Conte
 		result.ResponseID = taskID
 		result.UpstreamModel = gjson.GetBytes(responseBody, "model").String()
 		if gjson.GetBytes(responseBody, "status").String() == "succeeded" {
+			result.VideoResolution = strings.ToLower(strings.TrimSpace(gjson.GetBytes(responseBody, "resolution").String()))
+			result.VideoDurationSeconds = int(gjson.GetBytes(responseBody, "duration").Int())
 			result.Usage.OutputTokens = max(0, int(gjson.GetBytes(responseBody, "usage.completion_tokens").Int()))
 		}
 	}

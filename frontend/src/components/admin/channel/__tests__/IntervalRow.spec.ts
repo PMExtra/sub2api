@@ -13,6 +13,14 @@ const interval: IntervalFormEntry = {
 }
 
 describe('pricing interval token bounds', () => {
+  it.each(['image', 'video'] as const)('hides token bounds for %s without clearing them', async mode => {
+    const wrapper = mount(IntervalRow, { props: { interval: { ...interval, min_tokens: 42 }, mode } })
+    const inputs = wrapper.findAll('input[type="number"]')
+    expect(inputs).toHaveLength(1)
+    await inputs[0].setValue('1')
+    expect(wrapper.emitted('update')?.[0]?.[0]).toMatchObject({ min_tokens: 42, per_request_price: '1' })
+  })
+
   it.each([
     ['1e6', 1000000, 1000000],
     ['2.72e5', 272000, 272000],
