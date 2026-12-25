@@ -57,8 +57,10 @@ describe('ccswitchImport utils', () => {
     expect(payload.config).not.toContain('supports_websockets')
     expect(payload.config).toContain('experimental_bearer_token = "sk-test"')
     expect(payload.config).toContain('"x-openai-actor-authorization" = "local-image-extension"')
-    // Global feature choices are preserved by CC Switch, not imported per provider.
-    expect(payload.config).not.toContain('[features]')
+    const [root, provider] = payload.config.split('[model_providers.sub2api]')
+    expect(root).toContain(`review_model = "${OPENAI_CC_SWITCH_CODEX_MODEL}"`)
+    expect(provider.split('[features]')[0]).toContain('model_catalog_url = "https://api.example.com/v1/models"')
+    expect(payload.config).not.toContain('network_access')
   })
 
   it('encodes embedded Codex configuration as UTF-8 and escapes TOML strings', () => {
@@ -179,6 +181,8 @@ describe('ccswitchImport utils', () => {
     expect(payload.config).toContain('wire_api = "responses"')
     expect(payload.config).toContain('\nsupports_websockets = false\n')
     expect(payload.config).toContain('experimental_bearer_token = "sk-test"')
+    expect(payload.config).not.toContain('[features]')
+    expect(payload.config).not.toContain('model_catalog_url')
   })
 })
 

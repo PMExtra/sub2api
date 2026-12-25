@@ -1,7 +1,8 @@
 import type { GroupPlatform } from '@/types'
 import { buildCodexApiKeyAuthConfig } from '@/utils/codexAuthConfig'
+import { buildOpenAICodexConfig, DEFAULT_OPENAI_CODEX_MODEL } from '@/utils/openaiCodexConfig'
 
-export const OPENAI_CC_SWITCH_CODEX_MODEL = 'gpt-6.1-sol'
+export const OPENAI_CC_SWITCH_CODEX_MODEL = DEFAULT_OPENAI_CODEX_MODEL
 export const GROK_CC_SWITCH_MODEL = 'grok-4.5'
 
 export type CcSwitchClientType = 'claude' | 'gemini' | 'codex-http' | 'codex-websocket'
@@ -133,12 +134,19 @@ export function buildCcSwitchImportDeeplink(input: CcSwitchImportDeeplinkInput):
   }
 
   if (config.app === 'codex') {
-    // CC Switch's embedded-config import preserves provider auth and headers.
-    // It deliberately leaves global [features] settings to the user.
-    const transport = input.clientType === 'codex-http' || input.clientType === 'codex-websocket'
-      ? `supports_websockets = ${input.clientType === 'codex-websocket'}\n`
-      : ''
-    const codexConfig = `model_provider = "sub2api"
+    const supportsWebsockets = input.clientType === 'codex-http' || input.clientType === 'codex-websocket'
+      ? input.clientType === 'codex-websocket'
+      : undefined
+    const codexConfig = input.platform === 'openai'
+      ? buildOpenAICodexConfig({
+          target: 'ccswitch',
+          baseUrl: config.endpoint,
+          model: config.model ?? DEFAULT_OPENAI_CODEX_MODEL,
+          apiKey: input.apiKey,
+          authMode: 'api-key',
+          supportsWebsockets
+        })
+      : `model_provider = "sub2api"
 model = ${JSON.stringify(config.model)}
 web_search = "live"
 
@@ -146,7 +154,7 @@ web_search = "live"
 name = "Sub2API"
 base_url = ${JSON.stringify(config.endpoint)}
 wire_api = "responses"
-${transport}${buildCodexApiKeyAuthConfig(input.apiKey)}
+${supportsWebsockets === undefined ? '' : `supports_websockets = ${supportsWebsockets}\n`}${buildCodexApiKeyAuthConfig(input.apiKey)}
 `
     const payload = JSON.stringify({ config: codexConfig })
     const bytes = new TextEncoder().encode(payload)

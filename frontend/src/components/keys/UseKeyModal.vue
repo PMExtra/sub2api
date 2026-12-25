@@ -275,10 +275,9 @@ import Icon from '@/components/icons/Icon.vue'
 import { useClipboard } from '@/composables/useClipboard'
 import { buildCodexModelCatalogUrl, fetchCodexModelsManifest } from '@/api/codex'
 import type { GroupPlatform } from '@/types'
-import { buildCodexApiKeyAuthConfig } from '@/utils/codexAuthConfig'
+import { buildOpenAICodexConfig, DEFAULT_OPENAI_CODEX_MODEL } from '@/utils/openaiCodexConfig'
 import {
   findCodexCatalogModel,
-  formatCodexReasoningEffortTomlLine,
   parseCodexCatalogModels,
   selectCodexConfigReasoningEffort
 } from '@/utils/codexCatalogConfig'
@@ -712,12 +711,6 @@ function selectCodexCatalogModel(preferredModel: string): string {
   return codexCatalogModelSlugs.value[0] || preferredModel
 }
 
-function codexReasoningEffortTomlLine(modelSlug: string): string {
-  return formatCodexReasoningEffortTomlLine(
-    selectCodexConfigReasoningEffort(findCodexCatalogModel(codexModelManifestContent.value, modelSlug))
-  )
-}
-
 const escapeHtml = (value: string) => value
   .replace(/&/g, '&amp;')
   .replace(/</g, '&lt;')
@@ -782,9 +775,6 @@ const currentFiles = computed((): FileConfig[] => {
       if (activeClientTab.value === 'claude') {
         // Anthropic clients append /v1/messages themselves.
         return generateAnthropicFiles(baseRoot, apiKey)
-      }
-      if (activeClientTab.value === 'codex-ws') {
-        return generateOpenAIWsFiles(apiBase, apiKey)
       }
       // Codex appends /responses directly and does not add /v1.
       return generateOpenAIFiles(apiBase, apiKey)
@@ -1033,36 +1023,18 @@ function generateOpenAIFiles(baseUrl: string, apiKey: string): FileConfig[] {
   const isWindows = activeTab.value === 'windows'
   const configDir = isWindows ? '%userprofile%\\.codex' : '~/.codex'
 
-  const model = selectCodexCatalogModel('gpt-6.1-sol')
-  const reasoningEffortLine = codexReasoningEffortTomlLine(model)
-
-  // config.toml content
-  const configContent = `model_provider = "OpenAI"
-model = "${model}"
-review_model = "${model}"
-web_search = "live"
-${reasoningEffortLine}${codexLocalCatalogToml.value}
-[sandbox_workspace_write]
-network_access = true
-
-[model_providers.OpenAI]
-name = "OpenAI"
-base_url = "${baseUrl}"
-${codexModelCatalogMode.value === 'remote' ? `model_catalog_url = "${escapeTomlBasicString(buildCodexModelCatalogUrl(baseUrl))}"\n` : ''}wire_api = "responses"
-${generateCodexProviderAuthConfig(apiKey)}
-
-[features]
-${codexModelCatalogMode.value === 'remote' ? 'api_key_model_discovery = true\n' : ''}${codexAuthMode.value === 'api-key' ? 'image_generation = true\n' : ''}goals = true`
-
+  const model = selectCodexCatalogModel(DEFAULT_OPENAI_CODEX_MODEL)
+  const configContent = buildOpenAICodexConfig({
+    target: 'guide',
+    baseUrl,
+    model,
+    apiKey,
+    authMode: codexAuthMode.value,
+    supportsWebsockets: activeClientTab.value === 'codex-ws' ? true : undefined,
+    localCatalogPath: codexModelCatalogMode.value === 'file' ? CODEX_MODEL_CATALOG_CONFIG_PATH : undefined,
+    reasoningEffort: selectCodexConfigReasoningEffort(findCodexCatalogModel(codexModelManifestContent.value, model))
+  })
   return buildOpenAICodexFileConfigs(configDir, configContent, apiKey)
-}
-
-function generateCodexProviderAuthConfig(apiKey: string): string {
-  if (codexAuthMode.value === 'api-key') {
-    return buildCodexApiKeyAuthConfig(apiKey)
-  }
-
-  return 'requires_openai_auth = true'
 }
 
 function buildOpenAICodexFileConfigs(
@@ -1373,35 +1345,6 @@ supports_websockets = false${codexModelCatalogMode.value === 'remote' ? '\n\n[fe
       )
     }
   ]
-}
-
-function generateOpenAIWsFiles(baseUrl: string, apiKey: string): FileConfig[] {
-  const isWindows = activeTab.value === 'windows'
-  const configDir = isWindows ? '%userprofile%\\.codex' : '~/.codex'
-  const model = selectCodexCatalogModel('gpt-6.1-sol')
-  const reasoningEffortLine = codexReasoningEffortTomlLine(model)
-
-  // config.toml content with WebSocket v2
-  const configContent = `model_provider = "OpenAI"
-model = "${model}"
-review_model = "${model}"
-web_search = "live"
-${reasoningEffortLine}${codexLocalCatalogToml.value}
-[sandbox_workspace_write]
-network_access = true
-
-[model_providers.OpenAI]
-name = "OpenAI"
-base_url = "${baseUrl}"
-${codexModelCatalogMode.value === 'remote' ? `model_catalog_url = "${escapeTomlBasicString(buildCodexModelCatalogUrl(baseUrl))}"\n` : ''}wire_api = "responses"
-supports_websockets = true
-${generateCodexProviderAuthConfig(apiKey)}
-
-[features]
-${codexModelCatalogMode.value === 'remote' ? 'api_key_model_discovery = true\n' : ''}${codexAuthMode.value === 'api-key' ? 'image_generation = true\n' : ''}responses_websockets_v2 = true
-goals = true`
-
-  return buildOpenAICodexFileConfigs(configDir, configContent, apiKey)
 }
 
 function generateOpenCodeConfig(platform: string, baseUrl: string, apiKey: string, pathLabel?: string): FileConfig {
