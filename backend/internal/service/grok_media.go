@@ -763,7 +763,7 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 	requestModel := requestInfo.Model
 	if resp.StatusCode >= 400 {
 		if c == nil {
-			return nil, fmt.Errorf("video upstream status %d", resp.StatusCode)
+			return nil, newVideoPollError(resp)
 		}
 		return s.handleGrokMediaErrorResponse(ctx, resp, c, account, requestIDHeader, requestModel)
 	}

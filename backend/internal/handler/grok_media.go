@@ -565,10 +565,16 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 			return
 		}
 		if held != nil {
-			if held.State == "active" && (result.VideoTaskFailed || result.SeedanceSucceeded || result.VideoCount > 0) {
+			if held.State == "released" && (result.SeedanceSucceeded || result.VideoCount > 0) {
+				reqLog.Warn("video.success_after_release", zap.Int64("hold_id", held.ID), zap.String("reason", held.ReleaseReason))
+			}
+			bill, err := h.gatewayService.PrepareVideoSettlement(requestCtx, held, apiKey, account, result, h.apiKeyService)
+			if err != nil {
+				reqLog.Error("video.prepare_settlement_failed", zap.Int64("hold_id", held.ID), zap.Error(err))
+			} else if bill != nil {
 				h.submitMandatoryUsageRecordTask(requestCtx, func(ctx context.Context) {
-					if err := h.gatewayService.FinishVideoHold(ctx, held, apiKey, account, result, h.apiKeyService); err != nil {
-						reqLog.Error("video.settlement_failed", zap.Error(err))
+					if err := bill(ctx); err != nil {
+						reqLog.Error("video.settlement_failed", zap.Int64("hold_id", held.ID), zap.Error(err))
 					}
 				})
 			}

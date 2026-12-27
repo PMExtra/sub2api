@@ -115,7 +115,7 @@ func TestVideoHoldReleaseOnce(t *testing.T) {
 	h := &service.VideoHold{ID: 7, UserID: 1, State: "active"}
 	for i := 0; i < 2; i++ {
 		m.ExpectBegin()
-		release := m.ExpectQuery("UPDATE video_balance_holds SET state='released'").WithArgs(7, 1, "active")
+		release := m.ExpectQuery("UPDATE video_balance_holds SET state='released'.*completion IS NULL").WithArgs(7, 1, "active", h.ReleaseReason)
 		if i == 0 {
 			release.WillReturnRows(sqlmock.NewRows([]string{"amount"}).AddRow(3))
 			m.ExpectQuery("UPDATE users SET balance").WithArgs(3.0, 0.0, 1).WillReturnRows(sqlmock.NewRows([]string{"balance"}).AddRow(3))

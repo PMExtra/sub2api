@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -11,6 +12,21 @@ type videoStoreStub struct {
 	openAIRecordUsageBillingRepoStub
 	VideoHoldRepository
 	released int
+	reason   string
+	code     string
+	failures int
+	delay    time.Duration
+	saved    *VideoCompletion
+}
+
+func (r *videoStoreStub) ScheduleVideoPoll(_ context.Context, _ *VideoHold, code string, failures int, delay time.Duration) error {
+	r.code, r.failures, r.delay = code, failures, delay
+	return nil
+}
+
+func (r *videoStoreStub) SaveVideoCompletion(_ context.Context, _ *VideoHold, done VideoCompletion) (*VideoCompletion, error) {
+	r.saved = &done
+	return r.saved, nil
 }
 
 func (r *videoStoreStub) ReserveVideoHold(_ context.Context, h *VideoHold) error {
@@ -23,6 +39,7 @@ func (r *videoStoreStub) BindVideoHold(_ context.Context, h *VideoHold) error {
 }
 func (r *videoStoreStub) ReleaseVideoHold(_ context.Context, h *VideoHold) error {
 	r.released++
+	r.reason = h.ReleaseReason
 	return nil
 }
 
@@ -75,7 +92,13 @@ func TestVideoHoldLifecycle(t *testing.T) {
 			} else {
 				done.VideoCount = 1
 			}
-			require.NoError(t, s.FinishVideoHold(ctx, h, key, a, done, nil))
+			bill, err := s.PrepareVideoSettlement(ctx, h, key, a, done, nil)
+			require.NoError(t, err)
+			require.NotNil(t, bill)
+			require.NotNil(t, r.saved)
+			require.Equal(t, done.Usage, r.saved.Usage)
+			require.Zero(t, r.calls)
+			require.NoError(t, bill(ctx))
 			require.NotNil(t, r.lastCmd)
 			require.EqualValues(t, 99, r.lastCmd.VideoHoldID)
 			require.Equal(t, "grok-video:"+task, r.lastCmd.RequestID)
@@ -87,6 +110,28 @@ func TestVideoHoldLifecycle(t *testing.T) {
 			require.Zero(t, r.released)
 		})
 	}
+}
+
+func TestVideoHoldFreeWalletJob(t *testing.T) {
+	zero := 0.0
+	g := &Group{ID: 3, RateMultiplier: 1, Platform: PlatformGrok, VideoPrice720P: &zero}
+	key := &APIKey{ID: 1, User: &User{ID: 2}, GroupID: &g.ID, Group: g}
+	r := &videoStoreStub{}
+	s := newOpenAIRecordUsageServiceForTest(&openAIRecordUsageLogRepoStub{inserted: true}, &openAIRecordUsageUserRepoStub{}, &openAIRecordUsageSubRepoStub{}, nil)
+	s.resolver = NewModelPricingResolver(nil, s.billingService)
+	s.usageBillingRepo = r
+	req := InflightEstimateRequest{Kind: InflightEstimateVideo, Model: "grok-imagine-video", VideoResolution: "720p", VideoDurationSeconds: 5}
+	h, err := s.ReserveVideoHold(t.Context(), key, req, false, nil, GrokVideoPendingBilling{Model: req.Model, VideoResolution: req.VideoResolution})
+	require.NoError(t, err)
+	require.NotNil(t, h)
+	require.EqualValues(t, 99, h.ID)
+	require.Zero(t, h.Amount)
+	a := &Account{ID: 4, Platform: PlatformGrok}
+	require.NoError(t, s.bindVideoHold(t.Context(), h, a, &OpenAIForwardResult{ResponseID: "free"}))
+	require.NoError(t, s.FinishVideoHold(t.Context(), h, key, a, &OpenAIForwardResult{VideoCount: 1, VideoDurationSeconds: 5}, nil))
+	require.NotNil(t, r.lastCmd)
+	require.Zero(t, r.lastCmd.BalanceCost)
+	require.Equal(t, h.ID, r.lastCmd.VideoHoldID)
 }
 
 func TestVideoHoldSubscription(t *testing.T) {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"net/http"
 	"strings"
 	"time"
 
@@ -22,6 +23,21 @@ type VideoHold struct {
 	Amount                                float64
 	State, TaskID                         string
 	Pending                               GrokVideoPendingBilling
+	CreatedAt, NextPollAt                 time.Time
+	PollFailures                          int
+	LastErrorCode, ReleaseReason          string
+	Completion                            *VideoCompletion
+}
+
+// VideoCompletion stores billing evidence only, never the response body or signed URL.
+type VideoCompletion struct {
+	ObservedAt        time.Time   `json:"observed_at"`
+	Usage             OpenAIUsage `json:"usage"`
+	UpstreamModel     string      `json:"upstream_model,omitempty"`
+	VideoCount        int         `json:"video_count"`
+	Resolution        string      `json:"resolution,omitempty"`
+	DurationSeconds   int         `json:"duration_seconds,omitempty"`
+	SeedanceSucceeded bool        `json:"seedance_succeeded,omitempty"`
 }
 
 type VideoHoldRepository interface {
@@ -30,6 +46,8 @@ type VideoHoldRepository interface {
 	FindVideoHold(context.Context, int64, string) (*VideoHold, error)
 	ReleaseVideoHold(context.Context, *VideoHold) error
 	ClaimVideoHold(context.Context) (*VideoHold, error)
+	ScheduleVideoPoll(context.Context, *VideoHold, string, int, time.Duration) error
+	SaveVideoCompletion(context.Context, *VideoHold, VideoCompletion) (*VideoCompletion, error)
 }
 
 func (s *OpenAIGatewayService) videoStore() VideoHoldRepository {
@@ -108,10 +126,9 @@ func (s *OpenAIGatewayService) ReserveVideoHold(ctx context.Context, k *APIKey, 
 		if !ok || math.IsNaN(amount) || math.IsInf(amount, 0) || amount < 0 {
 			return nil, ErrVideoPriceUnknown
 		}
-		if amount == 0 {
-			return nil, nil
+		if amount > 0 {
+			h.Amount = math.Max(1e-8, QuantizeUsageBillingAmount(amount))
 		}
-		h.Amount = math.Max(1e-8, QuantizeUsageBillingAmount(amount))
 	}
 	r := s.videoStore()
 	if r == nil {
@@ -155,9 +172,15 @@ func (s *OpenAIGatewayService) bindVideoHold(ctx context.Context, h *VideoHold, 
 }
 
 func (s *OpenAIGatewayService) ReleaseVideoHold(ctx context.Context, h *VideoHold) error {
+	return s.releaseVideoHold(ctx, h, "submission_failed")
+}
+
+func (s *OpenAIGatewayService) releaseVideoHold(ctx context.Context, h *VideoHold, reason string) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	if err := s.videoStore().ReleaseVideoHold(ctx, h); err != nil {
+	release := *h
+	release.ReleaseReason = reason
+	if err := s.videoStore().ReleaseVideoHold(ctx, &release); err != nil {
 		return err
 	}
 	if h.Amount > 0 {
@@ -174,24 +197,65 @@ func videoFailed(body []byte) bool {
 	return false
 }
 
+func (h *VideoHold) matchesOwner(k *APIKey, a *Account) bool {
+	return a != nil && a.ID == h.AccountID && k != nil && k.ID == h.KeyID &&
+		k.User != nil && k.User.ID == h.UserID && videoGroupID(k) == h.GroupID
+}
+
 func (s *OpenAIGatewayService) FinishVideoHold(ctx context.Context, h *VideoHold, k *APIKey, a *Account, res *OpenAIForwardResult, keys *APIKeyService) error {
-	if h.State != "active" || res == nil {
-		return nil
+	bill, err := s.PrepareVideoSettlement(ctx, h, k, a, res, keys)
+	if err != nil || bill == nil {
+		return err
 	}
-	if a == nil || k == nil || a.ID != h.AccountID || k.ID != h.KeyID || k.User == nil || k.User.ID != h.UserID || videoGroupID(k) != h.GroupID {
-		return errors.New("video settlement owner mismatch")
+	return bill(ctx)
+}
+
+// PrepareVideoSettlement persists the terminal observation before billing can be queued.
+func (s *OpenAIGatewayService) PrepareVideoSettlement(ctx context.Context, h *VideoHold, k *APIKey, a *Account, res *OpenAIForwardResult, keys *APIKeyService) (func(context.Context) error, error) {
+	if h.State != "active" || res == nil {
+		return nil, nil
+	}
+	if !h.matchesOwner(k, a) {
+		return nil, errors.New("video settlement owner mismatch")
 	}
 	if res.VideoTaskFailed {
-		return s.ReleaseVideoHold(ctx, h)
+		return nil, s.releaseVideoHold(ctx, h, "task_failed")
 	}
 	if !res.SeedanceSucceeded && res.VideoCount <= 0 {
-		return nil
+		return nil, nil
 	}
+	if err := s.rememberVideoCompletion(ctx, h, res); err != nil || h.Completion == nil {
+		return nil, err
+	}
+	return func(billingCtx context.Context) error {
+		return s.billVideoCompletion(billingCtx, h, k, a, keys)
+	}, nil
+}
+
+func (s *OpenAIGatewayService) rememberVideoCompletion(ctx context.Context, h *VideoHold, res *OpenAIForwardResult) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	evidence, err := s.videoStore().SaveVideoCompletion(ctx, h, VideoCompletion{
+		ObservedAt: time.Now().UTC(), Usage: res.Usage, UpstreamModel: res.UpstreamModel,
+		VideoCount: res.VideoCount, Resolution: res.VideoResolution,
+		DurationSeconds: res.VideoDurationSeconds, SeedanceSucceeded: res.SeedanceSucceeded,
+	})
+	if err != nil {
+		return err
+	}
+	h.Completion = evidence
+	return nil
+}
+
+func (s *OpenAIGatewayService) billVideoCompletion(ctx context.Context, h *VideoHold, k *APIKey, a *Account, keys *APIKeyService) error {
+	done := h.Completion
 	p := h.Pending
-	result := *res
-	result.Model = p.Model
-	result.BillingModel = firstNonEmpty(p.BillingModel, p.Model)
-	result.UpstreamModel = firstNonEmpty(p.UpstreamModel, res.UpstreamModel)
+	result := OpenAIForwardResult{
+		Model: p.Model, BillingModel: firstNonEmpty(p.BillingModel, p.Model),
+		UpstreamModel: firstNonEmpty(p.UpstreamModel, done.UpstreamModel),
+		Usage:         done.Usage, VideoCount: done.VideoCount, VideoResolution: done.Resolution,
+		VideoDurationSeconds: done.DurationSeconds, SeedanceSucceeded: done.SeedanceSucceeded,
+	}
 	if strings.HasPrefix(h.TaskID, "seedance:") {
 		if err := s.ApplySeedanceCompletionPricing(ctx, k, &result, &p); err != nil {
 			return err
@@ -206,7 +270,7 @@ func (s *OpenAIGatewayService) FinishVideoHold(ctx context.Context, h *VideoHold
 	}
 	result.ResponseID = h.TaskID
 	result.RequestID = StableGrokVideoBillingRequestID(h.TaskID)
-	result.Duration = GrokVideoE2EDuration(p.CreatedAt, time.Now())
+	result.Duration = GrokVideoE2EDuration(p.CreatedAt, done.ObservedAt)
 	created, _ := time.Parse(time.RFC3339Nano, p.CreatedAt)
 	var sub *UserSubscription
 	if h.SubscriptionID != nil {
@@ -265,35 +329,118 @@ func (s *OpenAIGatewayService) StopVideoHoldWorker() {
 	}
 }
 
+type videoPollError struct {
+	status     int
+	retryAfter time.Duration
+}
+
+func (e *videoPollError) Error() string {
+	return fmt.Sprintf("video upstream status %d", e.status)
+}
+
+func newVideoPollError(resp *http.Response) error {
+	e := &videoPollError{status: resp.StatusCode}
+	if resp.StatusCode == http.StatusTooManyRequests {
+		e.retryAfter, _ = parseUpstreamRetryAfterDelay(resp.Header, nil)
+	}
+	return e
+}
+
+const videoHoldTimeout = 72 * time.Hour
+
+func (s *OpenAIGatewayService) scheduleVideoPoll(ctx context.Context, h *VideoHold, code string, retryAfter time.Duration, cause error) error {
+	age := time.Since(h.CreatedAt)
+	failures := 0
+	delay := time.Minute
+	if code != "" {
+		failures = 1
+		// Only 404 needs a separate streak. Alternating transient errors still back off.
+		if (h.LastErrorCode == "upstream_404") == (code == "upstream_404") {
+			failures += h.PollFailures
+		}
+		delay = min(time.Minute<<min(failures-1, 4), 15*time.Minute)
+	} else if age >= 24*time.Hour {
+		delay = time.Hour
+	}
+	if retryAfter > delay {
+		delay = retryAfter
+	}
+	// A confirmed success must be billed even if pricing or the account is unavailable.
+	if h.Completion == nil {
+		if code == "upstream_404" && failures >= 3 && age >= 10*time.Minute {
+			return s.releaseVideoHold(ctx, h, "upstream_not_found")
+		}
+		if age >= videoHoldTimeout {
+			return s.releaseVideoHold(ctx, h, "task_timeout")
+		}
+		delay = min(delay, videoHoldTimeout-age)
+	}
+	// The upstream request itself may have exhausted its deadline.
+	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if delay < time.Second {
+		delay = time.Second
+	}
+	err := s.videoStore().ScheduleVideoPoll(writeCtx, h, code, failures, delay)
+	return errors.Join(cause, err)
+}
+
 func (s *OpenAIGatewayService) reconcileVideoHold(ctx context.Context, h *VideoHold, keys *APIKeyService) error {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	if h.State == "submitting" {
-		return s.ReleaseVideoHold(ctx, h)
+		// The initial next_poll_at is one hour after reservation.
+		return s.releaseVideoHold(ctx, h, "submission_timeout")
 	}
 	a, err := s.accountRepo.GetByID(ctx, h.AccountID)
-	if err != nil {
-		return err
+	if errors.Is(err, ErrAccountNotFound) && h.Completion == nil {
+		return s.releaseVideoHold(ctx, h, "account_deleted")
 	}
-	if a == nil {
-		return fmt.Errorf("missing video account %d", h.AccountID)
+	if err != nil || a == nil {
+		if err == nil {
+			err = fmt.Errorf("missing video account %d", h.AccountID)
+		}
+		return s.scheduleVideoPoll(ctx, h, "account_lookup_failed", 0, err)
 	}
 	ctx = WithResolvedTargetPlatform(ctx, a.Platform)
-	var res *OpenAIForwardResult
-	if strings.HasPrefix(h.TaskID, "seedance:") {
-		res, err = s.ForwardSeedance(ctx, nil, a, SeedanceEndpointStatus, h.TaskID, nil)
-	} else {
-		res, err = s.ForwardGrokMedia(ctx, nil, a, GrokMediaEndpointVideoStatus, h.TaskID, nil, "")
+	if h.Completion == nil || (h.Completion.SeedanceSucceeded && h.Completion.Usage.OutputTokens == 0) {
+		var res *OpenAIForwardResult
+		if strings.HasPrefix(h.TaskID, "seedance:") {
+			res, err = s.ForwardSeedance(ctx, nil, a, SeedanceEndpointStatus, h.TaskID, nil)
+		} else {
+			res, err = s.ForwardGrokMedia(ctx, nil, a, GrokMediaEndpointVideoStatus, h.TaskID, nil, "")
+		}
+		if err != nil {
+			var upstream *videoPollError
+			if errors.As(err, &upstream) {
+				return s.scheduleVideoPoll(ctx, h, fmt.Sprintf("upstream_%d", upstream.status), upstream.retryAfter, err)
+			}
+			return s.scheduleVideoPoll(ctx, h, "poll_failed", 0, err)
+		}
+		if res.VideoTaskFailed && h.Completion == nil {
+			return s.releaseVideoHold(ctx, h, "task_failed")
+		}
+		if !res.SeedanceSucceeded && res.VideoCount == 0 {
+			if h.Completion != nil {
+				return s.scheduleVideoPoll(ctx, h, "missing_usage", 0, errors.New("video success missing usage"))
+			}
+			return s.scheduleVideoPoll(ctx, h, "", 0, nil)
+		}
+		// Persist before looking up the billing owner: those lookups can fail too.
+		if err := s.rememberVideoCompletion(ctx, h, res); err != nil {
+			return fmt.Errorf("persist video completion: %w", err)
+		}
+		if h.Completion == nil {
+			return nil
+		}
 	}
-	if err != nil {
-		return err
+	if err := s.settleSavedVideo(ctx, h, a, keys); err != nil {
+		return s.scheduleVideoPoll(ctx, h, "settlement_failed", 0, err)
 	}
-	if res.VideoTaskFailed {
-		return s.ReleaseVideoHold(ctx, h)
-	}
-	if !res.SeedanceSucceeded && res.VideoCount == 0 {
-		return nil
-	}
+	return nil
+}
+
+func (s *OpenAIGatewayService) settleSavedVideo(ctx context.Context, h *VideoHold, a *Account, keys *APIKeyService) error {
 	// A deleted or regrouped key must not strand the user's balance or
 	// change the billing group. Rebuild billing metadata only, never credentials.
 	k, err := keys.apiKeyRepo.GetByID(ctx, h.KeyID)
@@ -321,5 +468,8 @@ func (s *OpenAIGatewayService) reconcileVideoHold(ctx context.Context, h *VideoH
 		}
 		k = &copyKey
 	}
-	return s.FinishVideoHold(ctx, h, k, a, res, keys)
+	if !h.matchesOwner(k, a) {
+		return errors.New("video settlement owner mismatch")
+	}
+	return s.billVideoCompletion(ctx, h, k, a, keys)
 }
