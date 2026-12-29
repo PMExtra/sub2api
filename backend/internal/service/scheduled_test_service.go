@@ -12,23 +12,43 @@ var scheduledTestCronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom 
 
 // ScheduledTestService provides CRUD operations for scheduled test plans and results.
 type ScheduledTestService struct {
-	planRepo   ScheduledTestPlanRepository
-	resultRepo ScheduledTestResultRepository
+	accountRepo AccountRepository
+	planRepo    ScheduledTestPlanRepository
+	resultRepo  ScheduledTestResultRepository
 }
 
 // NewScheduledTestService creates a new ScheduledTestService.
 func NewScheduledTestService(
 	planRepo ScheduledTestPlanRepository,
 	resultRepo ScheduledTestResultRepository,
+	accountRepo AccountRepository,
 ) *ScheduledTestService {
 	return &ScheduledTestService{
-		planRepo:   planRepo,
-		resultRepo: resultRepo,
+		planRepo:    planRepo,
+		accountRepo: accountRepo,
+		resultRepo:  resultRepo,
 	}
+}
+
+func (s *ScheduledTestService) validateQualityPlan(ctx context.Context, plan *ScheduledTestPlan) error {
+	if !plan.QualityCheck {
+		plan.PauseOnDegradation = false
+		return nil
+	}
+	plan.ModelID = OpenAIQualityModel
+	plan.AutoRecover = false
+	if plan.Enabled {
+		_, err := qualityAccount(ctx, s.accountRepo, plan.AccountID)
+		return err
+	}
+	return nil
 }
 
 // CreatePlan validates the cron expression, computes next_run_at, and persists the plan.
 func (s *ScheduledTestService) CreatePlan(ctx context.Context, plan *ScheduledTestPlan) (*ScheduledTestPlan, error) {
+	if err := s.validateQualityPlan(ctx, plan); err != nil {
+		return nil, err
+	}
 	nextRun, err := computeNextRun(plan.CronExpression, time.Now())
 	if err != nil {
 		return nil, fmt.Errorf("invalid cron expression: %w", err)
@@ -54,6 +74,9 @@ func (s *ScheduledTestService) ListPlansByAccount(ctx context.Context, accountID
 
 // UpdatePlan validates cron and updates the plan.
 func (s *ScheduledTestService) UpdatePlan(ctx context.Context, plan *ScheduledTestPlan) (*ScheduledTestPlan, error) {
+	if err := s.validateQualityPlan(ctx, plan); err != nil {
+		return nil, err
+	}
 	nextRun, err := computeNextRun(plan.CronExpression, time.Now())
 	if err != nil {
 		return nil, fmt.Errorf("invalid cron expression: %w", err)

@@ -15,11 +15,11 @@ function deferred<T>() {
 }
 
 import ScheduledTestsPanel from '../ScheduledTestsPanel.vue'
-const { listByAccount, listResults, showError } = vi.hoisted(() => ({
-  listByAccount: vi.fn(), listResults: vi.fn(), showError: vi.fn(),
+const { listByAccount, listResults, showError, create } = vi.hoisted(() => ({
+  listByAccount: vi.fn(), listResults: vi.fn(), showError: vi.fn(), create: vi.fn()
 }))
-vi.mock('@/api/admin', () => ({ adminAPI: { scheduledTests: { listByAccount, listResults } } }))
-vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError }) }))
+vi.mock('@/api/admin', () => ({ adminAPI: { scheduledTests: { listByAccount, listResults, create } } }))
+vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError, showSuccess: vi.fn() }) }))
 
 async function openPanel() {
   const wrapper = shallowMount(ScheduledTestsPanel, {
@@ -36,6 +36,27 @@ describe('scheduled test result selection', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     listByAccount.mockResolvedValue([1, 2].map(id => ({ id, model_id: `model-${id}`, enabled: true })))
+  })
+
+  it('creates a quality plan without selecting a mapped model or enabling recovery', async () => {
+    listByAccount.mockResolvedValue([])
+    const wrapper = await openPanel()
+    await wrapper.setProps({ qualityEnabled: true, modelOptions: [{ label: 'alias', value: 'alias' }] })
+    await wrapper.get('button.btn-primary').trigger('click')
+    wrapper.getComponent({ name: 'Toggle' }).vm.$emit('update:modelValue', true)
+    await wrapper.vm.$nextTick()
+    expect(wrapper.text()).toContain('gpt-6.3-astra')
+    expect(wrapper.findComponent({ name: 'Select' }).exists()).toBe(false)
+    wrapper.getComponent({ name: 'Input' }).vm.$emit('update:modelValue', '0 * * * *')
+    await wrapper.vm.$nextTick()
+    const save = wrapper.findAll('button').find(b => b.text().includes('common.save'))
+    await save!.trigger('click')
+    await flushPromises()
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({
+      account_id: 1, quality_check: true, model_id: 'gpt-6.3-astra',
+      cron_expression: '0 * * * *', auto_recover: false, pause_on_degradation: false
+    }))
+    expect(showError).not.toHaveBeenCalled()
   })
 
   it.each(['resolve', 'reject'] as const)('ignores an old plan request that later %ss', async outcome => {

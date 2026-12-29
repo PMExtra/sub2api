@@ -1297,6 +1297,8 @@ export interface Account {
   opencode_go_usage?: OpenCodeGoUsageState
   // Extra fields including Codex usage, OpenAI compact capability, and model-level rate limits.
   extra?: (CodexUsageSnapshot & OpenAICompactState & {
+    openai_quality_check?: QualityReport
+    synthetic_ui_test?: boolean
     model_rate_limits?: Record<string, { rate_limited_at: string; rate_limit_reset_at: string }>
     antigravity_credits_overages?: Record<string, { activated_at: string; active_until: string }>
     upstream_billing_probe_enabled?: boolean
@@ -2550,7 +2552,20 @@ export interface TotpLogin2FARequest {
 
 // ==================== Scheduled Test Types ====================
 
+export interface QualityReport {
+  status: 'healthy' | 'degraded' | 'inconclusive' | 'failed'
+  model: string
+  returned_model?: string
+  top_p?: number
+  audio?: 'none' | 'unsupported' | 'accepted' | 'too_short' | 'unknown'
+  error?: string
+  checked_at: string
+  latency_ms: number
+}
+
 export interface ScheduledTestPlan {
+  quality_check?: boolean
+  pause_on_degradation?: boolean
   id: number
   account_id: number
   model_id: string
@@ -2577,6 +2592,8 @@ export interface ScheduledTestResult {
 }
 
 export interface CreateScheduledTestPlanRequest {
+  quality_check?: boolean
+  pause_on_degradation?: boolean
   account_id: number
   model_id: string
   cron_expression: string
@@ -2586,6 +2603,7 @@ export interface CreateScheduledTestPlanRequest {
 }
 
 export interface UpdateScheduledTestPlanRequest {
+  pause_on_degradation?: boolean
   model_id?: string
   cron_expression?: string
   enabled?: boolean

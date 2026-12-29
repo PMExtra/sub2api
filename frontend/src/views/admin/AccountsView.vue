@@ -183,6 +183,7 @@
           @delete="handleBulkDelete"
           @reset-status="handleBulkResetStatus"
           @refresh-token="handleBulkRefreshToken"
+          @quality="openQuality(selIds)"
           @probe-upstream-billing="handleBulkProbeUpstreamBilling"
           @edit-selected="openBulkEditSelected"
           @edit-filtered="openBulkEditFiltered"
@@ -283,6 +284,15 @@
                   {{ getAntigravityTierLabel(row) }}
                 </span>
               </div>
+              <button
+                v-if="row.platform === 'openai' && row.extra?.openai_quality_check?.status"
+                class="self-start text-xs hover:underline"
+                :class="qualityColor(row.extra.openai_quality_check.status)"
+                :title="formatDateTime(row.extra.openai_quality_check.checked_at)"
+                @click.stop="openQuality([row.id])"
+              >
+                {{ t('admin.quality.title') }} · {{ t('admin.quality.' + row.extra.openai_quality_check.status) }}
+              </button>
               <div
                 v-if="getOpenAICompactMeta(row)"
                 :class="[
@@ -471,10 +481,16 @@
     <CreateAccountModal :show="showCreate" :proxies="proxies" :groups="groups" @close="showCreate = false" @created="handleAccountsCreated" />
     <EditAccountModal :show="showEdit" :account="edAcc" :proxies="proxies" :groups="groups" @close="showEdit = false" @updated="handleAccountUpdated" />
     <ReAuthAccountModal :show="showReAuth" :account="reAuthAcc" @close="closeReAuthModal" @reauthorized="handleAccountUpdated" />
+    <QualityCheckDialog
+      v-if="qualityTargets.length"
+      :targets="qualityTargets"
+      @close="qualityTargets = []"
+      @updated="reload()"
+    />
     <AccountTestModal :show="showTest" :account="testingAcc" @close="closeTestModal" />
     <AccountStatsModal :show="showStats" :account="statsAcc" @close="closeStatsModal" />
-    <ScheduledTestsPanel :show="showSchedulePanel" :account-id="scheduleAcc?.id ?? null" :model-options="scheduleModelOptions" @close="closeSchedulePanel" />
-    <AccountActionMenu :show="menu.show" :account="menu.acc" :anchor-rect="menu.anchorRect" @close="menu.show = false" @test="handleTest" @stats="handleViewStats" @schedule="handleSchedule" @duplicate="handleDuplicateAccount" @reauth="handleReAuth" @refresh-token="handleRefresh" @recover-state="handleRecoverState" @reset-quota="handleResetQuota" @set-privacy="handleSetPrivacy" @create-spark-shadow="handleCreateSparkShadow" />
+    <ScheduledTestsPanel :show="showSchedulePanel" :quality-enabled="!!scheduleAcc && supportsQuality(scheduleAcc)" :account-id="scheduleAcc?.id ?? null" :model-options="scheduleModelOptions" @close="closeSchedulePanel" />
+    <AccountActionMenu :show="menu.show" :account="menu.acc" :anchor-rect="menu.anchorRect" @close="menu.show = false" @test="handleTest" @quality="(account: Account) => openQuality([account.id])" @stats="handleViewStats" @schedule="handleSchedule" @duplicate="handleDuplicateAccount" @reauth="handleReAuth" @refresh-token="handleRefresh" @recover-state="handleRecoverState" @reset-quota="handleResetQuota" @set-privacy="handleSetPrivacy" @create-spark-shadow="handleCreateSparkShadow" />
     <SyncFromCrsModal :show="showSync" @close="showSync = false" @synced="reload" />
     <ImportDataModal :show="showImportData" @close="showImportData = false" @imported="handleDataImported" />
     <BulkEditAccountModal
@@ -529,6 +545,8 @@ import AccountBulkActionsBar from '@/components/admin/account/AccountBulkActions
 import AccountActionMenu from '@/components/admin/account/AccountActionMenu.vue'
 import ImportDataModal from '@/components/admin/account/ImportDataModal.vue'
 import ReAuthAccountModal from '@/components/admin/account/ReAuthAccountModal.vue'
+import QualityCheckDialog from '@/components/admin/account/QualityCheckDialog.vue'
+import { qualityColor, qualityTarget, supportsQuality, type QualityTarget } from '@/components/admin/account/qualityCheck'
 import AccountTestModal from '@/components/admin/account/AccountTestModal.vue'
 import AccountStatsModal from '@/components/admin/account/AccountStatsModal.vue'
 import ScheduledTestsPanel from '@/components/admin/account/ScheduledTestsPanel.vue'
@@ -619,6 +637,16 @@ const showTempUnsched = ref(false)
 const showDeleteDialog = ref(false)
 const showCreateShadowDialog = ref(false)
 const showReAuth = ref(false)
+const qualityTargets = ref<QualityTarget[]>([])
+let selectedQualityTargets = new Map<number, QualityTarget>()
+function openQuality(ids: number[]) {
+  const visible = new Map(accounts.value.map(a => [a.id, a]))
+  qualityTargets.value = ids.map(id => {
+    const account = visible.get(id)
+    if (account) return { ...qualityTarget(account), previous: account.extra?.openai_quality_check }
+    return selectedQualityTargets.get(id) ?? { id, unsupported: true }
+  })
+}
 const showTest = ref(false)
 const showStats = ref(false)
 const showErrorPassthrough = ref(false)
@@ -1206,6 +1234,18 @@ const {
   getId: (account) => account.id
 })
 
+// Keep only the fields needed by the dialog when a selected row leaves the page.
+watch([selectedSet, accounts], ([selected, rows]) => {
+  if (!selected.size) {
+    selectedQualityTargets.clear()
+    return
+  }
+  for (const row of rows) {
+    if (selected.has(row.id)) selectedQualityTargets.set(row.id, qualityTarget(row))
+    else selectedQualityTargets.delete(row.id)
+  }
+})
+
 const selectingAllResults = ref(false)
 const selectedAllResultIDs = ref<Set<number> | null>(null)
 const selectionRequestVersion = ref(0)
@@ -1472,6 +1512,7 @@ const isAnyModalOpen = computed(() => {
     showTempUnsched.value ||
     showDeleteDialog.value ||
     showReAuth.value ||
+    qualityTargets.value.length > 0 ||
     showTest.value ||
     showStats.value ||
     showSchedulePanel.value ||
@@ -2173,12 +2214,18 @@ const handleSelectAllResults = async () => {
   const filters = buildBulkEditFilterSnapshot()
   selectingAllResults.value = true
   try {
+    const targets = new Map<number, QualityTarget>()
     const ids = await fetchAllAccountIds(
-      (page, pageSize, requestFilters) => adminAPI.accounts.list(page, pageSize, requestFilters),
+      async (page, pageSize, requestFilters) => {
+        const result = await adminAPI.accounts.list(page, pageSize, requestFilters)
+        for (const row of result.items) targets.set(row.id, qualityTarget(row))
+        return result
+      },
       filters
     )
     if (requestVersion !== selectionRequestVersion.value) return
 
+    selectedQualityTargets = targets
     setSelectedIds(ids)
     selectedAllResultIDs.value = new Set(ids)
   } catch (error) {

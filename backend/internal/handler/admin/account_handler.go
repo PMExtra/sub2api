@@ -1274,6 +1274,25 @@ func (h *AccountHandler) Delete(c *gin.Context) {
 	response.Success(c, gin.H{"message": "Account deleted successfully"})
 }
 
+func (h *AccountHandler) CheckQuality(c *gin.Context) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		response.BadRequest(c, "invalid account id")
+		return
+	}
+	report, err := h.accountTestService.CheckOpenAIQuality(c.Request.Context(), id)
+	switch {
+	case errors.Is(err, service.ErrQualityUnsupported):
+		response.ErrorWithDetails(c, http.StatusBadRequest, err.Error(), "QUALITY_UNSUPPORTED", nil)
+	case errors.Is(err, service.ErrQualityBusy):
+		response.Error(c, http.StatusConflict, err.Error())
+	case err != nil:
+		response.ErrorFrom(c, err)
+	default:
+		response.Success(c, report)
+	}
+}
+
 // TestAccountRequest represents the request body for testing an account
 type TestAccountRequest struct {
 	ModelID string `json:"model_id"`

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
 import AccountsView from '../AccountsView.vue'
+import QualityCheckDialog from '@/components/admin/account/QualityCheckDialog.vue'
 
 const {
   listAccounts,
@@ -81,7 +82,7 @@ const makeAccounts = (count: number) => Array.from({ length: count }, (_, index)
 
 const AccountBulkActionsBarStub = {
   props: ['selectedIds', 'totalResults', 'selectingAll', 'allResultsSelected'],
-  emits: ['select-all-results', 'select-page', 'clear', 'refresh-token'],
+  emits: ['select-all-results', 'select-page', 'clear', 'refresh-token', 'quality'],
   template: `
     <div>
       <span data-test="selected-count">{{ selectedIds.length }}</span>
@@ -91,6 +92,7 @@ const AccountBulkActionsBarStub = {
       <button data-test="select-all-results" @click="$emit('select-all-results')">select all</button>
       <button data-test="clear" @click="$emit('clear')">clear</button>
       <button data-test="refresh-token" @click="$emit('refresh-token')">refresh token</button>
+      <button data-test="quality" @click="$emit('quality')">quality</button>
     </div>
   `
 }
@@ -117,6 +119,7 @@ const mountView = () => mount(AccountsView, {
       AccountTableFilters: AccountTableFiltersStub,
       AccountBulkActionsBar: AccountBulkActionsBarStub,
       AccountActionMenu: true,
+      QualityCheckDialog: true,
       ImportDataModal: true,
       ReAuthAccountModal: true,
       AccountTestModal: true,
@@ -193,6 +196,33 @@ describe('admin AccountsView select all filtered results', () => {
       await flushPromises()
       expect(batchRefresh).toHaveBeenLastCalledWith(expectedIds)
     }
+    wrapper.unmount()
+  })
+
+  it.each(['select-all-results', 'select-page'])('keeps quality eligibility across pages with %s', async action => {
+    const rows = makeAccounts(4).map(row => ({ ...row, platform: 'openai' }))
+    rows[1].type = 'apikey'
+    const all = [rows[0], rows[1], { ...rows[2], parent_account_id: 1 }, { ...rows[3], type: 'setup-token' }]
+    listAccounts.mockImplementation(async (page: number, pageSize: number) => ({
+      items: all.slice((page - 1) * 2, page * 2), total: 4, page, page_size: pageSize, pages: 2
+    }))
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get(`[data-test="${action}"]`).trigger('click')
+    await flushPromises()
+    if (action === 'select-page') {
+      wrapper.getComponent({ name: 'Pagination' }).vm.$emit('update:page', 2)
+      await flushPromises()
+      await wrapper.get('[data-test="select-page"]').trigger('click')
+    }
+    const callsBeforeOpen = listAccounts.mock.calls.length
+    await wrapper.get('[data-test="quality"]').trigger('click')
+    const targets = wrapper.getComponent(QualityCheckDialog).props('targets')
+    expect(targets.map(t => [t.id, t.name, t.unsupported])).toEqual([
+      [1, 'account-1', false], [2, 'account-2', true],
+      [3, 'account-3', true], [4, 'account-4', false]
+    ])
+    expect(listAccounts).toHaveBeenCalledTimes(callsBeforeOpen)
     wrapper.unmount()
   })
 
