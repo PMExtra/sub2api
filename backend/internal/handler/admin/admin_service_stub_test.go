@@ -423,6 +423,14 @@ func (s *stubAdminService) BatchSetGroupRateMultipliers(_ context.Context, _ int
 	return nil
 }
 
+func (s *stubAdminService) BatchSetGroupSessionOverrides(context.Context, int64, []service.GroupSessionOverrideInput) error {
+	s.advancedGroupOperationCalls++
+	return nil
+}
+func (s *stubAdminService) GetUserSessionStatus(context.Context, int64) ([]service.UserGroupSessionStatus, error) {
+	return nil, nil
+}
+
 func (s *stubAdminService) ClearGroupRPMOverrides(_ context.Context, _ int64) error {
 	return nil
 }

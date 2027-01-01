@@ -280,6 +280,7 @@ func (s *GatewayService) ForwardAsChatCompletions(
 	// Read Anthropic SSE → convert to Responses events → convert to CC format
 	var result *ForwardResult
 	var handleErr error
+	sessionWriter(c, account)
 	if clientStream {
 		writerSizeBeforeStream := c.Writer.Size()
 		result, handleErr = s.handleCCStreamingFromAnthropic(resp, c, originalModel, mappedModel, reasoningEffort, startTime)
@@ -535,7 +536,7 @@ func (s *GatewayService) handleCCBufferedFromAnthropic(
 	// (parity with Parrot non-stream flow that marshals → restore → emit).
 	if respBytes, err := json.Marshal(ccResp); err == nil {
 		respBytes = reverseToolNamesIfPresent(c, respBytes)
-		c.Data(http.StatusOK, "application/json; charset=utf-8", respBytes)
+		writeSessionResponse(c, nil, http.StatusOK, "application/json; charset=utf-8", respBytes)
 	} else {
 		c.JSON(http.StatusOK, ccResp)
 	}
@@ -588,6 +589,7 @@ func (s *GatewayService) handleCCStreamingFromAnthropic(
 
 	var usage ClaudeUsage
 	var firstTokenMs *int
+	session := sessionWriter(c, nil)
 	firstChunk := true
 	writerSizeBeforeStream := c.Writer.Size()
 
@@ -622,6 +624,9 @@ func (s *GatewayService) handleCCStreamingFromAnthropic(
 		out := reverseToolNamesIfPresentString(c, sse)
 		if _, err := fmt.Fprint(c.Writer, out); err != nil {
 			return true // client disconnected
+		}
+		if session != nil && chatSessionOutput(chunk) {
+			session.delivered(c.Request.Context(), session.serving)
 		}
 		return false
 	}

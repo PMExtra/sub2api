@@ -26,6 +26,8 @@ const {
   getBatchUserAttributes: vi.fn()
 }))
 
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isSimpleMode: false }) }))
+
 vi.mock('@/api/admin', () => ({
   adminAPI: {
     users: {

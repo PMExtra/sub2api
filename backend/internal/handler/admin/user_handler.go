@@ -574,6 +574,24 @@ func (h *UserHandler) GetUserRPMStatus(c *gin.Context) {
 	response.Success(c, status)
 }
 
+// GetUserSessionStatus 返回指定用户按分组的 Claude 会话用量
+// GET /api/v1/admin/users/:id/session-status
+func (h *UserHandler) GetUserSessionStatus(c *gin.Context) {
+	userID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || userID <= 0 {
+		response.BadRequest(c, "Invalid user ID")
+		return
+	}
+
+	status, err := h.adminService.GetUserSessionStatus(c.Request.Context(), userID)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+
+	response.Success(c, status)
+}
+
 // BatchUpdateConcurrency 批量修改用户并发数
 // POST /api/v1/admin/users/batch-concurrency
 type BatchUpdateConcurrencyRequest struct {

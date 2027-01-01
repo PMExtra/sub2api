@@ -1162,6 +1162,27 @@ func (_u *GroupUpdate) SetNillableCodexModelsManifestConfig(v *domain.GroupCodex
 	return _u
 }
 
+// SetMaxSessions sets the "max_sessions" field.
+func (_u *GroupUpdate) SetMaxSessions(v int) *GroupUpdate {
+	_u.mutation.ResetMaxSessions()
+	_u.mutation.SetMaxSessions(v)
+	return _u
+}
+
+// SetNillableMaxSessions sets the "max_sessions" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableMaxSessions(v *int) *GroupUpdate {
+	if v != nil {
+		_u.SetMaxSessions(*v)
+	}
+	return _u
+}
+
+// AddMaxSessions adds value to the "max_sessions" field.
+func (_u *GroupUpdate) AddMaxSessions(v int) *GroupUpdate {
+	_u.mutation.AddMaxSessions(v)
+	return _u
+}
+
 // SetRpmLimit sets the "rpm_limit" field.
 func (_u *GroupUpdate) SetRpmLimit(v int) *GroupUpdate {
 	_u.mutation.ResetRpmLimit()
@@ -1599,6 +1620,11 @@ func (_u *GroupUpdate) check() error {
 			return &ValidationError{Name: "default_mapped_model", err: fmt.Errorf(`ent: validator failed for field "Group.default_mapped_model": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.MaxSessions(); ok {
+		if err := group.MaxSessionsValidator(v); err != nil {
+			return &ValidationError{Name: "max_sessions", err: fmt.Errorf(`ent: validator failed for field "Group.max_sessions": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.MaxReasoningEffort(); ok {
 		if err := group.MaxReasoningEffortValidator(v); err != nil {
 			return &ValidationError{Name: "max_reasoning_effort", err: fmt.Errorf(`ent: validator failed for field "Group.max_reasoning_effort": %w`, err)}
@@ -1960,6 +1986,12 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.CodexModelsManifestConfig(); ok {
 		_spec.SetField(group.FieldCodexModelsManifestConfig, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.MaxSessions(); ok {
+		_spec.SetField(group.FieldMaxSessions, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedMaxSessions(); ok {
+		_spec.AddField(group.FieldMaxSessions, field.TypeInt, value)
 	}
 	if value, ok := _u.mutation.RpmLimit(); ok {
 		_spec.SetField(group.FieldRpmLimit, field.TypeInt, value)
@@ -3435,6 +3467,27 @@ func (_u *GroupUpdateOne) SetNillableCodexModelsManifestConfig(v *domain.GroupCo
 	return _u
 }
 
+// SetMaxSessions sets the "max_sessions" field.
+func (_u *GroupUpdateOne) SetMaxSessions(v int) *GroupUpdateOne {
+	_u.mutation.ResetMaxSessions()
+	_u.mutation.SetMaxSessions(v)
+	return _u
+}
+
+// SetNillableMaxSessions sets the "max_sessions" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableMaxSessions(v *int) *GroupUpdateOne {
+	if v != nil {
+		_u.SetMaxSessions(*v)
+	}
+	return _u
+}
+
+// AddMaxSessions adds value to the "max_sessions" field.
+func (_u *GroupUpdateOne) AddMaxSessions(v int) *GroupUpdateOne {
+	_u.mutation.AddMaxSessions(v)
+	return _u
+}
+
 // SetRpmLimit sets the "rpm_limit" field.
 func (_u *GroupUpdateOne) SetRpmLimit(v int) *GroupUpdateOne {
 	_u.mutation.ResetRpmLimit()
@@ -3885,6 +3938,11 @@ func (_u *GroupUpdateOne) check() error {
 			return &ValidationError{Name: "default_mapped_model", err: fmt.Errorf(`ent: validator failed for field "Group.default_mapped_model": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.MaxSessions(); ok {
+		if err := group.MaxSessionsValidator(v); err != nil {
+			return &ValidationError{Name: "max_sessions", err: fmt.Errorf(`ent: validator failed for field "Group.max_sessions": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.MaxReasoningEffort(); ok {
 		if err := group.MaxReasoningEffortValidator(v); err != nil {
 			return &ValidationError{Name: "max_reasoning_effort", err: fmt.Errorf(`ent: validator failed for field "Group.max_reasoning_effort": %w`, err)}
@@ -4263,6 +4321,12 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 	}
 	if value, ok := _u.mutation.CodexModelsManifestConfig(); ok {
 		_spec.SetField(group.FieldCodexModelsManifestConfig, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.MaxSessions(); ok {
+		_spec.SetField(group.FieldMaxSessions, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedMaxSessions(); ok {
+		_spec.AddField(group.FieldMaxSessions, field.TypeInt, value)
 	}
 	if value, ok := _u.mutation.RpmLimit(); ok {
 		_spec.SetField(group.FieldRpmLimit, field.TypeInt, value)

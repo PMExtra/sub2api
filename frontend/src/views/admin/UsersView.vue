@@ -700,6 +700,13 @@
                 <Icon name="users" size="sm" class="text-gray-400" :stroke-width="2" />
                 {{ t('admin.users.groups') }}
               </button>
+              <button v-if="!authStore.isSimpleMode"
+                @click="sessionUser = user; closeActionMenu()"
+                class="flex w-full items-center gap-2 px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-700"
+              >
+                <Icon name="chat" size="sm" class="text-gray-400" :stroke-width="2" />
+                {{ t('admin.groups.sessions.status') }}
+              </button>
 
               <div class="my-1 border-t border-gray-100 dark:border-dark-700"></div>
 
@@ -782,6 +789,7 @@
       @close="closePlatformQuotaModal"
       @success="loadUsers"
     />
+    <UserSessionStatusModal v-if="sessionUser" :key="sessionUser.id" :user="sessionUser" @close="sessionUser = null" />
     <UserApiKeysModal :show="showApiKeysModal" :user="viewingUser" @close="closeApiKeysModal" />
     <UserAllowedGroupsModal :show="showAllowedGroupsModal" :user="allowedGroupsUser" @close="closeAllowedGroupsModal" @success="loadUsers" />
     <UserBalanceModal :show="showBalanceModal" :user="balanceUser" :operation="balanceOperation" @close="closeBalanceModal" @success="loadUsers" />
@@ -824,6 +832,8 @@ import UserPlatformQuotaCell from '@/components/user/UserPlatformQuotaCell.vue'
 import UserCreateModal from '@/components/admin/user/UserCreateModal.vue'
 import UserEditModal from '@/components/admin/user/UserEditModal.vue'
 import BulkEditUserModal from '@/components/admin/user/BulkEditUserModal.vue'
+import { useAuthStore } from '@/stores/auth'
+import UserSessionStatusModal from '@/components/admin/user/UserSessionStatusModal.vue'
 import UserPlatformQuotaModal from '@/components/admin/user/UserPlatformQuotaModal.vue'
 import UserApiKeysModal from '@/components/admin/user/UserApiKeysModal.vue'
 import UserAllowedGroupsModal from '@/components/admin/user/UserAllowedGroupsModal.vue'
@@ -1303,6 +1313,8 @@ const pagination = reactive({
   pages: 0
 })
 
+const authStore = useAuthStore()
+const sessionUser = ref<AdminUser | null>(null)
 const showCreateModal = ref(false)
 const showEditModal = ref(false)
 const showBulkEditModal = ref(false)
@@ -1429,7 +1441,7 @@ const openActionMenu = (user: AdminUser, e: MouseEvent) => {
 
     const rect = target.getBoundingClientRect()
     const menuWidth = 200
-    const menuHeight = 240
+    const menuHeight = authStore.isSimpleMode ? 240 : 280
     const padding = 8
     const viewportWidth = window.innerWidth
     const viewportHeight = window.innerHeight

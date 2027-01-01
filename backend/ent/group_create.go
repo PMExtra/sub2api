@@ -864,6 +864,20 @@ func (_c *GroupCreate) SetNillableCodexModelsManifestConfig(v *domain.GroupCodex
 	return _c
 }
 
+// SetMaxSessions sets the "max_sessions" field.
+func (_c *GroupCreate) SetMaxSessions(v int) *GroupCreate {
+	_c.mutation.SetMaxSessions(v)
+	return _c
+}
+
+// SetNillableMaxSessions sets the "max_sessions" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableMaxSessions(v *int) *GroupCreate {
+	if v != nil {
+		_c.SetMaxSessions(*v)
+	}
+	return _c
+}
+
 // SetRpmLimit sets the "rpm_limit" field.
 func (_c *GroupCreate) SetRpmLimit(v int) *GroupCreate {
 	_c.mutation.SetRpmLimit(v)
@@ -1243,6 +1257,10 @@ func (_c *GroupCreate) defaults() error {
 		v := group.DefaultCodexModelsManifestConfig
 		_c.mutation.SetCodexModelsManifestConfig(v)
 	}
+	if _, ok := _c.mutation.MaxSessions(); !ok {
+		v := group.DefaultMaxSessions
+		_c.mutation.SetMaxSessions(v)
+	}
 	if _, ok := _c.mutation.RpmLimit(); !ok {
 		v := group.DefaultRpmLimit
 		_c.mutation.SetRpmLimit(v)
@@ -1455,6 +1473,14 @@ func (_c *GroupCreate) check() error {
 	}
 	if _, ok := _c.mutation.CodexModelsManifestConfig(); !ok {
 		return &ValidationError{Name: "codex_models_manifest_config", err: errors.New(`ent: missing required field "Group.codex_models_manifest_config"`)}
+	}
+	if _, ok := _c.mutation.MaxSessions(); !ok {
+		return &ValidationError{Name: "max_sessions", err: errors.New(`ent: missing required field "Group.max_sessions"`)}
+	}
+	if v, ok := _c.mutation.MaxSessions(); ok {
+		if err := group.MaxSessionsValidator(v); err != nil {
+			return &ValidationError{Name: "max_sessions", err: fmt.Errorf(`ent: validator failed for field "Group.max_sessions": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.RpmLimit(); !ok {
 		return &ValidationError{Name: "rpm_limit", err: errors.New(`ent: missing required field "Group.rpm_limit"`)}
@@ -1765,6 +1791,10 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.CodexModelsManifestConfig(); ok {
 		_spec.SetField(group.FieldCodexModelsManifestConfig, field.TypeJSON, value)
 		_node.CodexModelsManifestConfig = value
+	}
+	if value, ok := _c.mutation.MaxSessions(); ok {
+		_spec.SetField(group.FieldMaxSessions, field.TypeInt, value)
+		_node.MaxSessions = value
 	}
 	if value, ok := _c.mutation.RpmLimit(); ok {
 		_spec.SetField(group.FieldRpmLimit, field.TypeInt, value)
@@ -2961,6 +2991,24 @@ func (u *GroupUpsert) SetCodexModelsManifestConfig(v domain.GroupCodexModelsMani
 // UpdateCodexModelsManifestConfig sets the "codex_models_manifest_config" field to the value that was provided on create.
 func (u *GroupUpsert) UpdateCodexModelsManifestConfig() *GroupUpsert {
 	u.SetExcluded(group.FieldCodexModelsManifestConfig)
+	return u
+}
+
+// SetMaxSessions sets the "max_sessions" field.
+func (u *GroupUpsert) SetMaxSessions(v int) *GroupUpsert {
+	u.Set(group.FieldMaxSessions, v)
+	return u
+}
+
+// UpdateMaxSessions sets the "max_sessions" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateMaxSessions() *GroupUpsert {
+	u.SetExcluded(group.FieldMaxSessions)
+	return u
+}
+
+// AddMaxSessions adds v to the "max_sessions" field.
+func (u *GroupUpsert) AddMaxSessions(v int) *GroupUpsert {
+	u.Add(group.FieldMaxSessions, v)
 	return u
 }
 
@@ -4294,6 +4342,27 @@ func (u *GroupUpsertOne) SetCodexModelsManifestConfig(v domain.GroupCodexModelsM
 func (u *GroupUpsertOne) UpdateCodexModelsManifestConfig() *GroupUpsertOne {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateCodexModelsManifestConfig()
+	})
+}
+
+// SetMaxSessions sets the "max_sessions" field.
+func (u *GroupUpsertOne) SetMaxSessions(v int) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetMaxSessions(v)
+	})
+}
+
+// AddMaxSessions adds v to the "max_sessions" field.
+func (u *GroupUpsertOne) AddMaxSessions(v int) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.AddMaxSessions(v)
+	})
+}
+
+// UpdateMaxSessions sets the "max_sessions" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateMaxSessions() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateMaxSessions()
 	})
 }
 
@@ -5810,6 +5879,27 @@ func (u *GroupUpsertBulk) SetCodexModelsManifestConfig(v domain.GroupCodexModels
 func (u *GroupUpsertBulk) UpdateCodexModelsManifestConfig() *GroupUpsertBulk {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateCodexModelsManifestConfig()
+	})
+}
+
+// SetMaxSessions sets the "max_sessions" field.
+func (u *GroupUpsertBulk) SetMaxSessions(v int) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetMaxSessions(v)
+	})
+}
+
+// AddMaxSessions adds v to the "max_sessions" field.
+func (u *GroupUpsertBulk) AddMaxSessions(v int) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.AddMaxSessions(v)
+	})
+}
+
+// UpdateMaxSessions sets the "max_sessions" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateMaxSessions() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateMaxSessions()
 	})
 }
 

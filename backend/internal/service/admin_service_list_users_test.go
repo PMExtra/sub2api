@@ -56,6 +56,7 @@ func (s *userRepoStubForListUsers) GetLatestUsedAtByUserID(_ context.Context, us
 }
 
 type userGroupRateRepoStubForListUsers struct {
+	UserGroupRateRepository
 	batchCalls int
 	singleCall []int64
 

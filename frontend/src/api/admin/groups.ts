@@ -338,6 +338,7 @@ export interface GroupRateMultiplierEntry {
   user_status: string
   rate_multiplier?: number | null
   rpm_override?: number | null
+  max_sessions_override?: number | null
 }
 
 /**
@@ -389,6 +390,14 @@ export async function batchSetGroupRateMultipliers(
     { entries }
   )
   return data
+}
+
+export async function batchSetGroupSessionOverrides(id: number, entries: Array<{ user_id: number; max_sessions_override: number | null }>) {
+  await apiClient.put(`/admin/groups/${id}/session-overrides`, { entries })
+}
+
+export async function clearGroupSessionOverrides(id: number) {
+  await apiClient.delete(`/admin/groups/${id}/session-overrides`)
 }
 
 /**
@@ -493,6 +502,8 @@ export const groupsAPI = {
   getGroupRateMultipliers,
   clearGroupRateMultipliers,
   batchSetGroupRateMultipliers,
+  batchSetGroupSessionOverrides,
+  clearGroupSessionOverrides,
   getGroupRPMOverrides,
   clearGroupRPMOverrides,
   batchSetGroupRPMOverrides,

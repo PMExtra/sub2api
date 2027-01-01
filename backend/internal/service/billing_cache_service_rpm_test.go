@@ -63,6 +63,11 @@ type rpmOverrideRepoStub struct {
 	calls    int32
 }
 
+func (s *rpmOverrideRepoStub) GetLimitsByUserAndGroup(ctx context.Context, u, g int64) (*int, *int, error) {
+	v, err := s.GetRPMOverrideByUserAndGroup(ctx, u, g)
+	return v, nil, err
+}
+
 func (s *rpmOverrideRepoStub) GetRPMOverrideByUserAndGroup(_ context.Context, _, _ int64) (*int, error) {
 	atomic.AddInt32(&s.calls, 1)
 	if s.err != nil {

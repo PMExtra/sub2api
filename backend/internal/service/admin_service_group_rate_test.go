@@ -14,6 +14,7 @@ import (
 
 // userGroupRateRepoStubForGroupRate implements UserGroupRateRepository for group rate tests.
 type userGroupRateRepoStubForGroupRate struct {
+	UserGroupRateRepository
 	getByGroupIDData map[int64][]UserGroupRateEntry
 	getByGroupIDErr  error
 
@@ -133,13 +134,15 @@ func TestAdminService_GetGroupRateMultipliers(t *testing.T) {
 }
 
 func TestAdminService_ClearGroupRateMultipliers(t *testing.T) {
-	t.Run("deletes by group ID", func(t *testing.T) {
+	t.Run("clears only multipliers", func(t *testing.T) {
 		repo := &userGroupRateRepoStubForGroupRate{}
 		svc := &adminServiceImpl{userGroupRateRepo: repo}
 
 		err := svc.ClearGroupRateMultipliers(context.Background(), 42)
 		require.NoError(t, err)
-		require.Equal(t, []int64{42}, repo.deletedGroupIDs)
+		require.Empty(t, repo.deletedGroupIDs)
+		require.Equal(t, int64(42), repo.syncedGroupID)
+		require.Empty(t, repo.syncedEntries)
 	})
 
 	t.Run("returns nil when repo is nil", func(t *testing.T) {
@@ -151,7 +154,7 @@ func TestAdminService_ClearGroupRateMultipliers(t *testing.T) {
 
 	t.Run("propagates repo error", func(t *testing.T) {
 		repo := &userGroupRateRepoStubForGroupRate{
-			deleteByGroupErr: errors.New("delete failed"),
+			syncGroupErr: errors.New("delete failed"),
 		}
 		svc := &adminServiceImpl{userGroupRateRepo: repo}
 
