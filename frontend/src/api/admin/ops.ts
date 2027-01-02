@@ -697,6 +697,8 @@ export type MetricType =
   | 'account_rate_limited_count'
   | 'account_error_count'
   | 'account_error_ratio'
+  | 'openai_quality_new_degraded'
+  | 'openai_quality_degraded_ratio'
   | 'account_temp_unscheduled_count'
   | 'overload_account_count'
 export type Operator = '>' | '>=' | '<' | '<=' | '==' | '!='
@@ -797,6 +799,9 @@ export interface OpsOpenAIAccountQuotaAutoPauseSettings {
 }
 
 export interface OpsAdvancedSettings {
+  quality_method: 'top_p_audio' | 'fingerprint' | 'fingerprint_3'
+  passive_quality_enabled: boolean
+  passive_quality_cooldown_minutes: number
   data_retention: OpsDataRetentionSettings
   aggregation: OpsAggregationSettings
   openai_account_quota_auto_pause: OpsOpenAIAccountQuotaAutoPauseSettings
@@ -972,6 +977,37 @@ export interface OpsErrorDetail extends OpsErrorLog {
 }
 
 export type OpsErrorLogsResponse = PaginatedResponse<OpsErrorLog>
+
+export interface QualityBucket {
+  index: number
+  healthy: number
+  degraded: number
+  failed: number
+  inconclusive: number
+  new_degraded: number
+  passive: number
+}
+
+export interface QualityDashboard {
+  total: number
+  healthy: number
+  degraded: number
+  start: string
+  end: string
+  step_seconds: number
+  history: QualityBucket[]
+}
+
+export async function getQualityDashboard(
+  params: Parameters<typeof getDashboardOverview>[0],
+  options: OpsRequestOptions = {}
+): Promise<QualityDashboard> {
+  const { data } = await apiClient.get<QualityDashboard>('/admin/ops/dashboard/quality', {
+    params,
+    signal: options.signal
+  })
+  return data
+}
 
 export async function getDashboardOverview(
   params: {
@@ -1321,6 +1357,7 @@ async function updateMetricThresholds(thresholds: OpsMetricThresholds): Promise<
 export const opsAPI = {
   getDashboardSnapshotV2,
   getDashboardOverview,
+  getQualityDashboard,
   getThroughputTrend,
   getLatencyHistogram,
   getErrorTrend,

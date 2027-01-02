@@ -217,16 +217,26 @@ func (s *OpsAlertEvaluatorService) evaluateOnce(interval time.Duration) {
 		}
 		rulesEnabled++
 
-		scopePlatform, scopeGroupID, scopeRegion := parseOpsAlertRuleScope(rule.Filters)
+		scopePlatform, scopeGroupID, scopeRegion := opsRuleScope(rule)
 
 		windowMinutes := rule.WindowMinutes
 		if windowMinutes <= 0 {
 			windowMinutes = 1
 		}
+		if (rule.MetricType == QualityNewMetric || rule.MetricType == QualityRatioMetric) && scopePlatform != PlatformOpenAI {
+			continue
+		}
 		windowStart := safeEnd.Add(-time.Duration(windowMinutes) * time.Minute)
 		windowEnd := safeEnd
 
-		metricValue, ok := s.computeRuleMetric(ctx, rule, systemMetrics, windowStart, windowEnd, scopePlatform, scopeGroupID)
+		var metricValue float64
+		var ok bool
+		var discoveries []int64
+		if rule.MetricType == QualityNewMetric {
+			metricValue, discoveries, ok = s.qualityDiscoveries(ctx, rule, scopeGroupID, windowStart, windowEnd)
+		} else {
+			metricValue, ok = s.computeRuleMetric(ctx, rule, systemMetrics, windowStart, windowEnd, scopePlatform, scopeGroupID)
+		}
 		if !ok {
 			s.resetRuleState(rule.ID, now)
 			continue
@@ -235,6 +245,11 @@ func (s *OpsAlertEvaluatorService) evaluateOnce(interval time.Duration) {
 
 		breachedNow := compareMetric(metricValue, rule.Operator, rule.Threshold)
 		required := requiredSustainedBreaches(rule.SustainedMinutes, interval)
+		if rule.MetricType == QualityNewMetric {
+			// Discoveries are discrete events. Do not require the same batch twice.
+			required = 1
+			breachedNow = breachedNow && metricValue > 0
+		}
 		consecutive := s.updateRuleBreaches(rule.ID, now, interval, breachedNow)
 
 		activeEvent, err := s.opsRepo.GetActiveAlertEvent(ctx, rule.ID)
@@ -243,6 +258,14 @@ func (s *OpsAlertEvaluatorService) evaluateOnce(interval time.Duration) {
 			continue
 		}
 
+		if activeEvent != nil && rule.MetricType == QualityNewMetric {
+			// Close the previous batch before considering the next notification.
+			if err := s.opsRepo.UpdateAlertEventStatus(ctx, activeEvent.ID, OpsAlertStatusResolved, &now); err != nil {
+				continue
+			}
+			activeEvent = nil
+			eventsResolved++
+		}
 		if breachedNow && consecutive >= required {
 			if activeEvent != nil {
 				continue
@@ -255,16 +278,20 @@ func (s *OpsAlertEvaluatorService) evaluateOnce(interval time.Duration) {
 				}
 			}
 
-			latestEvent, err := s.opsRepo.GetLatestAlertEvent(ctx, rule.ID)
-			if err != nil {
-				logger.LegacyPrintf("service.ops_alert_evaluator", "[OpsAlertEvaluator] get latest event failed (rule=%d): %v", rule.ID, err)
-				continue
-			}
-			if latestEvent != nil && rule.CooldownMinutes > 0 {
-				cooldown := time.Duration(rule.CooldownMinutes) * time.Minute
-				if now.Sub(latestEvent.FiredAt) < cooldown {
+			lastFired := rule.LastTriggeredAt
+			if rule.MetricType != QualityNewMetric {
+				latestEvent, err := s.opsRepo.GetLatestAlertEvent(ctx, rule.ID)
+				if err != nil {
+					logger.LegacyPrintf("service.ops_alert_evaluator", "[OpsAlertEvaluator] get latest event failed (rule=%d): %v", rule.ID, err)
 					continue
 				}
+				lastFired = nil
+				if latestEvent != nil {
+					lastFired = &latestEvent.FiredAt
+				}
+			}
+			if lastFired != nil && rule.CooldownMinutes > 0 && now.Sub(*lastFired) < time.Duration(rule.CooldownMinutes)*time.Minute {
+				continue
 			}
 
 			firedEvent := &OpsAlertEvent{
@@ -280,6 +307,15 @@ func (s *OpsAlertEvaluatorService) evaluateOnce(interval time.Duration) {
 				CreatedAt:      now,
 			}
 
+			switch rule.MetricType {
+			case QualityNewMetric:
+				firedEvent.QualityPreviousTrigger = rule.LastTriggeredAt
+				firedEvent.Dimensions["quality_through"] = windowEnd.Format(time.RFC3339)
+				firedEvent.Dimensions["account_ids"] = discoveries
+				firedEvent.Description += fmt.Sprintf(" · 新发现疑似降智 %d 个账号，账号 ID（最多 20 个）%v", int64(metricValue), discoveries)
+			case QualityRatioMetric:
+				firedEvent.Description += fmt.Sprintf(" · 已判定账号中疑似降智占比 %.2f%%", metricValue)
+			}
 			created, err := s.opsRepo.CreateAlertEvent(ctx, firedEvent)
 			if err != nil {
 				logger.LegacyPrintf("service.ops_alert_evaluator", "[OpsAlertEvaluator] create event failed (rule=%d): %v", rule.ID, err)
@@ -382,6 +418,15 @@ func requiredSustainedBreaches(sustainedMinutes int, interval time.Duration) int
 		return 1
 	}
 	return required
+}
+
+// Both silence creation and evaluation must use the same implicit platform.
+func opsRuleScope(rule *OpsAlertRule) (string, *int64, *string) {
+	platform, group, region := parseOpsAlertRuleScope(rule.Filters)
+	if platform == "" && (rule.MetricType == QualityNewMetric || rule.MetricType == QualityRatioMetric) {
+		platform = PlatformOpenAI
+	}
+	return platform, group, region
 }
 
 func parseOpsAlertRuleScope(filters map[string]any) (platform string, groupID *int64, region *string) {
@@ -532,6 +577,16 @@ func (s *OpsAlertEvaluatorService) computeRuleMetric(
 			return 0, true
 		}
 		return (float64(availability.Group.RateLimitCount) / float64(availability.Group.TotalAccounts)) * 100, true
+	case QualityRatioMetric:
+		repo, ok := s.opsRepo.(QualityRepository)
+		if !ok || platform != "" && platform != PlatformOpenAI {
+			return 0, false
+		}
+		summary, err := repo.QualitySummary(ctx, groupID)
+		if err != nil {
+			return 0, false
+		}
+		return summary.Ratio()
 	case "account_error_ratio":
 		if s == nil || s.opsService == nil {
 			return 0, false

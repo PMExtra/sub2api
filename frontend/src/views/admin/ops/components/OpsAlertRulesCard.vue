@@ -201,6 +201,23 @@ const metricDefinitions = computed(() => {
 
     // Account-level metrics
     {
+      type: 'openai_quality_new_degraded',
+      group: 'account',
+      label: t('admin.ops.quality.new'),
+      description: t('admin.ops.quality.newHint'),
+      recommendedOperator: '>',
+      recommendedThreshold: 0
+    },
+    {
+      type: 'openai_quality_degraded_ratio',
+      group: 'account',
+      label: t('admin.ops.quality.ratio'),
+      description: t('admin.ops.quality.ratioHint'),
+      recommendedOperator: '>',
+      recommendedThreshold: 5,
+      unit: '%'
+    },
+    {
       type: 'account_rate_limited_count',
       group: 'account',
       label: t('admin.ops.alertRules.metrics.accountRateLimitedCount'),
@@ -269,8 +286,23 @@ const metricOptions = computed(() => {
   return [...buildGroup('system'), ...buildGroup('group'), ...buildGroup('account')]
 })
 
+const discoverySelected = computed(() => draft.value?.metric_type === 'openai_quality_new_degraded')
+
+function selectMetric(value: unknown) {
+  const metric = metricDefinitions.value.find(m => m.type === value)?.type
+  if (!metric) return
+  const rule = draft.value
+  if (!rule || rule.metric_type === metric) return
+  rule.metric_type = metric
+  if (discoverySelected.value) {
+    Object.assign(rule, { operator: '>', threshold: 0, window_minutes: 5, sustained_minutes: 1, cooldown_minutes: 0 })
+  } else if (metric === 'openai_quality_degraded_ratio') {
+    Object.assign(rule, { operator: '>', threshold: 5 })
+  }
+}
+
 const operatorOptions = computed(() => {
-  const ops: Operator[] = ['>', '>=', '<', '<=', '==', '!=']
+  const ops: Operator[] = discoverySelected.value ? ['>', '>='] : ['>', '>=', '<', '<=', '==', '!=']
   return ops.map((o) => ({ value: o, label: o }))
 })
 
@@ -534,7 +566,7 @@ function cancelDelete() {
 
           <div>
             <label class="input-label">{{ t('admin.ops.alertRules.form.metric') }}</label>
-            <Select v-model="draft!.metric_type" :options="metricOptions" />
+            <Select :model-value="draft!.metric_type" :options="metricOptions" @update:model-value="selectMetric" />
             <div v-if="selectedMetricDefinition" class="mt-1 space-y-0.5 text-xs text-gray-500 dark:text-gray-400">
               <p>{{ selectedMetricDefinition.description }}</p>
               <p>
@@ -588,7 +620,7 @@ function cancelDelete() {
 
           <div>
             <label class="input-label">{{ t('admin.ops.alertRules.form.sustained') }}</label>
-            <input v-model.number="draft!.sustained_minutes" class="input" type="number" min="1" max="1440" />
+            <input v-model.number="draft!.sustained_minutes" :disabled="discoverySelected" class="input" type="number" min="1" max="1440" />
           </div>
 
           <div>

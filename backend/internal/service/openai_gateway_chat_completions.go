@@ -98,6 +98,7 @@ func (s *OpenAIGatewayService) ForwardAsChatCompletions(
 	promptCacheKey string,
 	defaultMappedModel string,
 ) (*OpenAIForwardResult, error) {
+	s.rememberQualitySampling(c, body)
 	return s.forwardAsChatCompletions(ctx, c, account, body, promptCacheKey, defaultMappedModel, false)
 }
 
@@ -471,6 +472,7 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 			}
 			return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, doErr, false)
 		}
+		s.observeQualityResponse(c, upstreamReq, attemptResp, account, responsesBody)
 		if attemptResp.StatusCode == http.StatusBadRequest {
 			errBody, errMsg, complete := s.readOpenAIUpstreamErrorWithCompleteness(attemptResp)
 			retryBody, reason, changed, retryErr := normalizeOpenAIResponsesRejectedFieldRetryBody(attemptResp.StatusCode, responsesBody, errBody)

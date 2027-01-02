@@ -19,7 +19,14 @@ func NewScheduledTestHandler(scheduledTestSvc *service.ScheduledTestService) *Sc
 	return &ScheduledTestHandler{scheduledTestSvc: scheduledTestSvc}
 }
 
+// Reject retired flags from stale clients before they can create a connectivity plan.
+type retiredQualityOptions struct {
+	QualityCheck       bool `json:"quality_check" binding:"isdefault"`
+	PauseOnDegradation bool `json:"pause_on_degradation" binding:"isdefault"`
+}
+
 type createScheduledTestPlanRequest struct {
+	retiredQualityOptions
 	AccountID      int64  `json:"account_id" binding:"required"`
 	ModelID        string `json:"model_id"`
 	CronExpression string `json:"cron_expression" binding:"required"`
@@ -29,6 +36,7 @@ type createScheduledTestPlanRequest struct {
 }
 
 type updateScheduledTestPlanRequest struct {
+	retiredQualityOptions
 	ModelID        string `json:"model_id"`
 	CronExpression string `json:"cron_expression"`
 	Enabled        *bool  `json:"enabled"`

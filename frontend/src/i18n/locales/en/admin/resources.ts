@@ -1,4 +1,26 @@
 export default {
+    quality: {
+      title: 'Degradation check',
+      scope: 'OpenAI OAuth and Setup Token parent accounts only. Manual checks leave scheduling unchanged.',
+      help: 'Bypasses model mapping and uses the check method configured in Ops. Each check consumes 1–3 upstream requests. Results are heuristic.',
+      start: 'Run check',
+      progress: 'Completed {done} / {total}',
+      returned: 'Returned model',
+      healthy: 'Healthy',
+      degraded: 'Suspected degradation',
+      inconclusive: 'Inconclusive',
+      failed: 'Check failed',
+      pending: 'Waiting',
+      running: 'Checking',
+      skipped: 'Unsupported account',
+      audio: {
+        none: 'Audio not detected',
+        unsupported: 'Audio unsupported',
+        accepted: 'Audio detected',
+        too_short: 'Audio too short',
+        unknown: 'Unclear audio response'
+      }
+    },
     scheduledTests: {
       title: 'Scheduled Tests',
       addPlan: 'Add Plan',

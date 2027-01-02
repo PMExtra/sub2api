@@ -302,6 +302,7 @@ func ProvideAccountTestService(
 	openAIGatewayService *OpenAIGatewayService,
 	settingService *SettingService,
 	pluginManager *PluginManager,
+	ops *OpsService,
 ) *AccountTestService {
 	service := NewAccountTestService(
 		accountRepo,
@@ -314,6 +315,11 @@ func ProvideAccountTestService(
 		tlsFPProfileService,
 	)
 	service.agentIdentityWS = openAIGatewayService
+	service.qualityOps = ops
+	service.qualityStore, _ = ops.opsRepo.(QualityRepository)
+	if service.qualityStore != nil && openAIGatewayService != nil {
+		openAIGatewayService.passiveQuality = newPassiveQualityQueue(service)
+	}
 	service.SetOpenAIGatewayService(openAIGatewayService)
 	service.SetSettingService(settingService)
 	service.SetPluginManager(pluginManager)

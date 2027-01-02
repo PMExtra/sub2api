@@ -66,11 +66,12 @@ var schedulerNeutralExtraKeyPrefixes = []string{
 }
 
 var schedulerNeutralExtraKeys = map[string]struct{}{
-	"codex_usage_updated_at":     {},
-	"codex_credits_snapshot":     {},
-	"codex_referral_snapshot":    {},
-	"grok_billing_snapshot":      {},
-	"session_window_utilization": {},
+	service.OpenAIQualityCheckExtraKey: {},
+	"codex_usage_updated_at":           {},
+	"codex_credits_snapshot":           {},
+	"codex_referral_snapshot":          {},
+	"grok_billing_snapshot":            {},
+	"session_window_utilization":       {},
 }
 
 const postgresParameterBatchSize = 50000
@@ -679,7 +680,8 @@ func lockAndMergeAccountProbeExtra(
 			extra -> 'opencode_go_usage_snapshot',
 			extra -> 'grok_observed_models',
 			extra -> 'upstream_model_metadata',
-			extra -> 'upstream_billing_group_sync_enabled'
+			extra -> 'upstream_billing_group_sync_enabled',
+			extra -> 'openai_quality_check'
 		FROM accounts
 		WHERE id = $1 AND deleted_at IS NULL
 		FOR NO KEY UPDATE
@@ -711,6 +713,7 @@ func lockAndMergeAccountProbeExtra(
 		currentOpenCodeSnapshot        []byte
 		currentGrokObservedModels      []byte
 		currentUpstreamModelMetadata   []byte
+		currentOpenAIQualityCheck      []byte
 	)
 	if err := rows.Scan(
 		&identityUnchanged,
@@ -728,6 +731,7 @@ func lockAndMergeAccountProbeExtra(
 		&currentGrokObservedModels,
 		&currentUpstreamModelMetadata,
 		&currentGroupSyncEnabled,
+		&currentOpenAIQualityCheck,
 	); err != nil {
 		return nil, err
 	}
@@ -834,11 +838,12 @@ func lockAndMergeAccountProbeExtra(
 			}
 		}
 	}
-	// Grok 目录和能力 metadata 是同步写入的受管状态。普通更新在行锁内采用最新
+	// 模型目录、能力 metadata 和降智报告由服务端维护。普通更新在行锁内采用最新
 	// 数据库值，忽略表单旧值、缺键和注入。来源身份变化不删除已有成功快照。
 	for key, raw := range map[string][]byte{
 		"grok_observed_models":                currentGrokObservedModels,
 		service.UpstreamModelMetadataExtraKey: currentUpstreamModelMetadata,
+		service.OpenAIQualityCheckExtraKey:    currentOpenAIQualityCheck,
 	} {
 		delete(extra, key)
 		value, ok, err := decodeAccountExtraJSON(raw)

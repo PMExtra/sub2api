@@ -1,0 +1,9 @@
+{
+  "repository": "https://github.com/Ikaleio/lm-detector",
+  "commit": "faad7e4c3a79715b81864e075ca0a0aa17c3681a",
+  "sdk": "sdk/go (offline scoring subset)",
+  "data": "Victor-Tau/cpr-jzjc@357650344ff94e2efb8586d567f0e2f5d0669f9b/vendor/lmfpd/data",
+  "detectorSha256": "fcb574e118f6ed1a5d60594284125d9fa9c69ff1dc286b7b94fd7bf162646fd2",
+  "dataCommit": "c45b73cf5f4ba68747c8c71c07b63da887b35728",
+  "conformance": "subset of vendor/lmfpd/data/conformance.json"
+}

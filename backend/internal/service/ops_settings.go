@@ -361,6 +361,8 @@ func (s *OpsService) UpdateOpsAlertRuntimeSettings(ctx context.Context, cfg *Ops
 
 func defaultOpsAdvancedSettings() *OpsAdvancedSettings {
 	return &OpsAdvancedSettings{
+		QualityMethod:                 "top_p_audio",
+		PassiveQualityCooldownMinutes: 30,
 		DataRetention: OpsDataRetentionSettings{
 			// Keep the DB-backed default aligned with ops.cleanup.enabled so a
 			// first settings read cannot silently disable configured retention.
@@ -408,6 +410,12 @@ func normalizeOpsAdvancedSettings(cfg *OpsAdvancedSettings) {
 	if cfg.DataRetention.CleanupSchedule == "" {
 		cfg.DataRetention.CleanupSchedule = opsCleanupDefaultSchedule
 	}
+	if cfg.QualityMethod == "" {
+		cfg.QualityMethod = "top_p_audio"
+	}
+	if cfg.PassiveQualityCooldownMinutes == 0 {
+		cfg.PassiveQualityCooldownMinutes = 30
+	}
 	// 保留天数：0 表示每次定时清理全部（清空所有），> 0 表示按天数保留；
 	// 仅在拿到非法的负数时回填默认值，避免覆盖用户主动设的 0。
 	if cfg.DataRetention.ErrorLogRetentionDays < 0 {
@@ -438,6 +446,14 @@ func clampOpsQuotaAutoPauseThreshold(value float64) float64 {
 func validateOpsAdvancedSettings(cfg *OpsAdvancedSettings) error {
 	if cfg == nil {
 		return errors.New("invalid config")
+	}
+	switch cfg.QualityMethod {
+	case "", "top_p_audio", "fingerprint", "fingerprint_3":
+	default:
+		return errors.New("invalid quality_method")
+	}
+	if cfg.PassiveQualityCooldownMinutes < 0 || cfg.PassiveQualityCooldownMinutes > 1440 {
+		return errors.New("invalid passive_quality_cooldown_minutes")
 	}
 	// 保留天数：0 表示每次清理全部，1-365 表示按天数保留。
 	if cfg.DataRetention.ErrorLogRetentionDays < 0 || cfg.DataRetention.ErrorLogRetentionDays > 365 {

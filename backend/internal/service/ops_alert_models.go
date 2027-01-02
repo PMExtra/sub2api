@@ -39,6 +39,9 @@ type OpsAlertRule struct {
 }
 
 type OpsAlertEvent struct {
+	// Compare the cursor read by the evaluator when claiming a discovery window.
+	QualityPreviousTrigger *time.Time `json:"-"`
+
 	ID       int64  `json:"id"`
 	RuleID   int64  `json:"rule_id"`
 	Severity string `json:"severity"`

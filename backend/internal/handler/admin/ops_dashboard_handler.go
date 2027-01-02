@@ -13,22 +13,20 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// GetDashboardOverview returns vNext ops dashboard overview (raw path).
-// GET /api/v1/admin/ops/dashboard/overview
-func (h *OpsHandler) GetDashboardOverview(c *gin.Context) {
+func (h *OpsHandler) dashboardFilter(c *gin.Context) *service.OpsDashboardFilter {
 	if h.opsService == nil {
 		response.Error(c, http.StatusServiceUnavailable, "Ops service not available")
-		return
+		return nil
 	}
 	if err := h.opsService.RequireMonitoringEnabled(c.Request.Context()); err != nil {
 		response.ErrorFrom(c, err)
-		return
+		return nil
 	}
 
 	startTime, endTime, err := parseOpsTimeRange(c, "1h")
 	if err != nil {
 		response.BadRequest(c, err.Error())
-		return
+		return nil
 	}
 
 	filter := &service.OpsDashboardFilter{
@@ -41,11 +39,36 @@ func (h *OpsHandler) GetDashboardOverview(c *gin.Context) {
 		id, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || id <= 0 {
 			response.BadRequest(c, "Invalid group_id")
-			return
+			return nil
 		}
 		filter.GroupID = &id
 	}
 
+	return filter
+}
+
+// GetQualityDashboard returns current outcomes and time-bucketed checks.
+// GET /api/v1/admin/ops/dashboard/quality
+func (h *OpsHandler) GetQualityDashboard(c *gin.Context) {
+	filter := h.dashboardFilter(c)
+	if filter == nil {
+		return
+	}
+	data, err := h.opsService.GetQualityDashboard(c.Request.Context(), filter)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, data)
+}
+
+// GetDashboardOverview returns vNext ops dashboard overview (raw path).
+// GET /api/v1/admin/ops/dashboard/overview
+func (h *OpsHandler) GetDashboardOverview(c *gin.Context) {
+	filter := h.dashboardFilter(c)
+	if filter == nil {
+		return
+	}
 	data, err := h.opsService.GetDashboardOverview(c.Request.Context(), filter)
 	if err != nil {
 		response.ErrorFrom(c, err)

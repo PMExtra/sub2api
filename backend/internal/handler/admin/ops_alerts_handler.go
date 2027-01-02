@@ -29,6 +29,8 @@ var validOpsAlertMetricTypes = []string{
 	"account_rate_limited_count",
 	"account_error_count",
 	"account_error_ratio",
+	service.QualityNewMetric,
+	service.QualityRatioMetric,
 	"account_temp_unscheduled_count",
 	"overload_account_count",
 	"proxy_expired_count",
@@ -95,7 +97,7 @@ func isPercentOrRateMetric(metricType string) bool {
 		"memory_usage_percent",
 		"group_available_ratio",
 		"group_rate_limit_ratio",
-		"account_error_ratio":
+		"account_error_ratio", service.QualityRatioMetric:
 		return true
 	default:
 		return false
@@ -222,6 +224,14 @@ func validateOpsAlertRulePayload(raw map[string]json.RawMessage) (*opsAlertRuleV
 		validated.SustainedMinutes = 1
 	}
 
+	if metricType == service.QualityNewMetric {
+		if validated.SustainedMinutes != 1 {
+			return nil, fmt.Errorf("discoveries are events, sustained_minutes must be 1")
+		}
+		if validated.Operator != ">" && validated.Operator != ">=" {
+			return nil, fmt.Errorf("use > or >= for new discoveries")
+		}
+	}
 	if v, ok := raw["cooldown_minutes"]; ok {
 		validated.CooldownProvided = true
 		if err := json.Unmarshal(v, &validated.CooldownMinutes); err != nil {

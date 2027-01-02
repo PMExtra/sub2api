@@ -52,7 +52,12 @@ async function loadAllSettings() {
     ])
     runtimeSettings.value = runtime
     emailConfig.value = email
-    advancedSettings.value = advanced
+    advancedSettings.value = {
+      ...advanced,
+      quality_method: advanced.quality_method || 'top_p_audio',
+      passive_quality_enabled: advanced.passive_quality_enabled ?? false,
+      passive_quality_cooldown_minutes: advanced.passive_quality_cooldown_minutes || 30
+    }
     // 兼容旧 payload：后端未返回该字段时补默认值，保证表单可绑定
     if (advancedSettings.value && !advancedSettings.value.openai_account_quota_auto_pause) {
       advancedSettings.value.openai_account_quota_auto_pause = { default_threshold_5h: 0, default_threshold_7d: 0 }
@@ -160,6 +165,10 @@ const validation = computed(() => {
 
   // 验证高级设置
   if (advancedSettings.value) {
+    const cooldown = advancedSettings.value.passive_quality_cooldown_minutes
+    if (!Number.isInteger(cooldown) || cooldown < 1 || cooldown > 1440) {
+      errors.push(t('admin.ops.quality.cooldown'))
+    }
     const { error_log_retention_days, minute_metrics_retention_days, hourly_metrics_retention_days } = advancedSettings.value.data_retention
     if (error_log_retention_days < 0 || error_log_retention_days > 365) {
       errors.push(t('admin.ops.settings.validation.retentionDaysRange'))
@@ -582,6 +591,31 @@ async function saveAllSettings() {
               <Toggle v-model="advancedSettings.ignore_insufficient_balance_errors" />
             </div>
           </div>
+
+          <section class="space-y-3">
+            <h5 class="text-xs font-semibold text-gray-700 dark:text-gray-300">{{ t('admin.ops.quality.title') }}</h5>
+            <label class="input-label">{{ t('admin.ops.quality.method') }}</label>
+            <Select
+              v-model="advancedSettings.quality_method"
+              :options="[
+                { value: 'top_p_audio', label: t('admin.ops.quality.audio') },
+                { value: 'fingerprint', label: t('admin.ops.quality.single') },
+                { value: 'fingerprint_3', label: t('admin.ops.quality.triple') }
+              ]"
+            />
+            <p class="text-xs text-gray-500">{{ t('admin.ops.quality.methodHint') }}</p>
+            <div class="flex items-center justify-between gap-4">
+              <div>
+                <label class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('admin.ops.quality.passive') }}</label>
+                <p class="mt-1 text-xs text-gray-500">{{ t('admin.ops.quality.passiveHint') }}</p>
+              </div>
+              <Toggle v-model="advancedSettings.passive_quality_enabled" />
+            </div>
+            <div v-if="advancedSettings.passive_quality_enabled">
+              <label class="input-label">{{ t('admin.ops.quality.cooldown') }}</label>
+              <input v-model.number="advancedSettings.passive_quality_cooldown_minutes" class="input" type="number" min="1" max="1440" />
+            </div>
+          </section>
 
           <!-- Auto Refresh -->
           <div class="space-y-3">

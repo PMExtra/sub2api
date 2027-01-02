@@ -8,6 +8,7 @@ import type { OpenAIReferralRefreshResult, OpenAIReferralSendResult } from '@/ty
 import type {
   Account,
   AccountListItem,
+  QualityReport,
   CreateAccountRequest,
   UpdateAccountRequest,
   PaginatedResponse,
@@ -1151,7 +1152,15 @@ export async function refreshOpenCodeGoUsage(id: number): Promise<OpenCodeGoUsag
   return data
 }
 
+export async function checkQuality(id: number, signal?: AbortSignal): Promise<QualityReport> {
+  const { data } = await apiClient.post<QualityReport>(
+    `/admin/accounts/${id}/quality-check`, {}, { timeout: 150000, signal }
+  )
+  return data
+}
+
 export const accountsAPI = {
+  checkQuality,
   list,
   listWithEtag,
   getUpstreamBillingRatesWithEtag,

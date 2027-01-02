@@ -1173,6 +1173,7 @@ func reconcileCRSUpstreamBillingProbeExtra(
 		OllamaCloudUsageSessionExtraKey,
 		OllamaCloudUsageAutoRefreshExtraKey,
 		OllamaCloudUsageSnapshotExtraKey,
+		OpenAIQualityCheckExtraKey,
 	} {
 		delete(extra, key)
 	}
