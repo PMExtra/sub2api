@@ -132,7 +132,7 @@ func (s *OpenAIGatewayService) SeedancePricing(ctx context.Context, key *APIKey,
 		case BillingModeVideoToken:
 			return resolved.channelPricing, nil
 		default:
-			return nil, fmt.Errorf("Seedance requires token or video_token pricing")
+			return nil, fmt.Errorf("invalid pricing for Seedance: expected token or video_token")
 		}
 	}
 	return SeedanceOfficialPricing(model), nil
@@ -145,7 +145,7 @@ func (s *OpenAIGatewayService) PrepareSeedanceBilling(ctx context.Context, key *
 		return err
 	}
 	if info.SeedanceDraft {
-		return fmt.Errorf("Draft tasks require separate Seedance pricing")
+		return fmt.Errorf("draft tasks require separate Seedance pricing")
 	}
 	if info.Resolution == "" {
 		info.Resolution = p.DefaultVideoResolution
