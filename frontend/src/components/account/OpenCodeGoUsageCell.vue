@@ -9,6 +9,7 @@
       :label="t('admin.accounts.opencodeGo.rollingShort')"
       :utilization="snapshot.data.rolling.percent"
       :resets-at="snapshot.data.rolling.resets_at"
+      :pace-window="PACE_WINDOW_5H"
       color="indigo"
       data-testid="opencode-go-rolling"
     />
@@ -17,6 +18,7 @@
       :label="t('admin.accounts.opencodeGo.weeklyShort')"
       :utilization="snapshot.data.weekly.percent"
       :resets-at="snapshot.data.weekly.resets_at"
+      :pace-window="PACE_WINDOW_7D"
       color="emerald"
       data-testid="opencode-go-weekly"
     />
@@ -25,6 +27,7 @@
       :label="t('admin.accounts.opencodeGo.monthlyShort')"
       :utilization="snapshot.data.monthly.percent"
       :resets-at="snapshot.data.monthly.resets_at"
+      pace-window="month"
       color="amber"
       data-testid="opencode-go-monthly"
     />
@@ -73,6 +76,7 @@ import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
 import type { Account, OpenCodeGoUsageState } from '@/types'
 import UsageProgressBar from './UsageProgressBar.vue'
+import { PACE_WINDOW_5H, PACE_WINDOW_7D } from '@/utils/consumptionPace'
 
 const props = defineProps<{ account: Account }>()
 const emit = defineEmits<{ updated: [state: OpenCodeGoUsageState] }>()

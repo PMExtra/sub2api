@@ -9,8 +9,10 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/xai"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
@@ -224,7 +226,8 @@ func TestScopedAdminBatchAuthorizationPrecedesETag(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	svc := &scopedStatisticsAccounts{accounts: map[int64]*service.Account{1: {ID: 1, Platform: "openai", Type: "oauth", GroupIDs: []int64{1}}, 2: {ID: 2, Platform: "openai", Type: "oauth", GroupIDs: []int64{2}}}}
 	h := &AccountHandler{adminService: svc}
-	cached := accountTodayStatsBatchCache.Set(buildAccountTodayStatsBatchCacheKey([]int64{1, 2}), gin.H{"stats": "CACHE_SECRET"})
+	cacheKey := buildAccountTodayStatsBatchCacheKey([]int64{1, 2}) + ":" + timezone.Today().Format(time.DateOnly)
+	cached := accountTodayStatsBatchCache.Set(cacheKey, gin.H{"stats": "CACHE_SECRET"})
 	r := gin.New()
 	r.Use(func(c *gin.Context) { statisticsContext(c, "accounts.stats.read") })
 	r.Use(h.ScopedAdminKeyAccounts)
