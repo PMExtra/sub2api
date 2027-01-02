@@ -29,7 +29,7 @@ func (r *usageLogRepository) listPendingVideos(ctx context.Context, where string
 	if err != nil {
 		return nil, nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var total int64
 	logs := make([]service.UsageLog, 0)
 	for rows.Next() {

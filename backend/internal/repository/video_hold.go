@@ -17,7 +17,7 @@ func (r *usageBillingRepository) ReserveVideoHold(ctx context.Context, h *servic
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	// The user update also serializes the pending count across gateway instances.
 	if h.SubscriptionID != nil || h.Amount == 0 {
 		var id int64
@@ -143,7 +143,7 @@ func (r *usageBillingRepository) ReleaseVideoHold(ctx context.Context, h *servic
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var amount float64
 	err = tx.QueryRowContext(ctx, `UPDATE video_balance_holds SET state='released',release_reason=$4,updated_at=now()
  WHERE id=$1 AND user_id=$2 AND state=$3 AND state IN ('submitting','active') AND completion IS NULL
