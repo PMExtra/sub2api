@@ -306,6 +306,10 @@ type CreateGroupInput struct {
 	ModelAllowlist              GroupModelAllowlist
 	// CodexModelsManifestConfig 固定账号 manifest 配置；创建路径禁止开启，仅编辑可配置。
 	CodexModelsManifestConfig GroupCodexModelsManifestConfig
+	// CodexConfigDefaultModel is optional; empty uses the platform default.
+	CodexConfigDefaultModel string
+	// CodexConfigReviewModel is optional; empty uses the explicit preferred model, then the hardcoded platform default.
+	CodexConfigReviewModel string
 	// RPMLimit 分组 RPM 上限（0 = 不限制）
 	RPMLimit    int
 	MaxSessions int
@@ -392,6 +396,10 @@ type UpdateGroupInput struct {
 	ModelAllowlist              *GroupModelAllowlist
 	// CodexModelsManifestConfig nil 表示不修改；非 openai 平台会被归一化为关闭。
 	CodexModelsManifestConfig *GroupCodexModelsManifestConfig
+	// CodexConfigDefaultModel nil preserves the current value; non-nil empty clears it.
+	CodexConfigDefaultModel *string
+	// CodexConfigReviewModel nil preserves the current value; non-nil empty clears it.
+	CodexConfigReviewModel *string
 	// RPMLimit 分组 RPM 上限（0 = 不限制），nil 表示未提供不改动。
 	RPMLimit    *int
 	MaxSessions *int

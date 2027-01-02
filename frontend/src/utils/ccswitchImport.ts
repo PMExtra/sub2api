@@ -1,22 +1,20 @@
 import type { GroupPlatform } from '@/types'
 import { CLAUDE_CODE_PROMPT_CACHE_ENV } from '@/utils/claudeCodeConfig'
 import { buildCodexApiKeyAuthConfig } from '@/utils/codexAuthConfig'
-
-export const OPENAI_CC_SWITCH_CODEX_MODEL = 'gpt-6.1-sol'
-export const GROK_CC_SWITCH_MODEL = 'grok-4.5'
+import { getCodexDefaultModel, OPENAI_CC_SWITCH_FALLBACK_MODEL } from '@/constants/codexConfig'
 
 export type CcSwitchClientType = 'claude' | 'gemini' | 'codex-http' | 'codex-websocket'
 
-export interface CcSwitchImportConfig {
-  app: string
-  endpoint: string
-  model?: string
-}
+export type CcSwitchImportConfig =
+  | { app: 'codex' | 'grokbuild'; endpoint: string; model: string }
+  | { app: 'claude' | 'gemini'; endpoint: string; model?: never }
 
 export interface CcSwitchImportDeeplinkInput {
   homepage: string
   baseUrl: string
   platform?: GroupPlatform | null
+  codexConfigDefaultModel?: string
+  codexConfigReviewModel?: string
   clientType: CcSwitchClientType
   providerName: string
   apiKey: string
@@ -24,12 +22,8 @@ export interface CcSwitchImportDeeplinkInput {
 }
 
 /**
- * Balance query CC Switch runs against the imported provider. CC Switch fills
- * `{{baseUrl}}` with the provider's base URL as stored — Codex and Grok imports
- * carry a trailing `/v1` (see `withV1Endpoint`), Claude ones do not, and users
- * may edit it either way afterwards — then evaluates the script, so the URL
- * strips an existing `/v1` instead of blindly appending one (`/v1/v1/usage`
- * is a 404 and CC Switch shows "query failed").
+ * CC Switch substitutes the stored provider URL before running this script.
+ * Strip any existing /v1 so both endpoint formats resolve to /v1/usage.
  */
 export const CC_SWITCH_USAGE_SCRIPT = `({
     request: {
@@ -53,15 +47,13 @@ function withV1Endpoint(baseUrl: string): string {
   return normalizedBaseUrl.endsWith('/v1') ? normalizedBaseUrl : `${normalizedBaseUrl}/v1`
 }
 
-function withoutTrailingSlashes(baseUrl: string): string {
-  return baseUrl.replace(/\/+$/, '')
-}
-
 export function resolveCcSwitchImportConfig(
   platform: GroupPlatform | undefined | null,
   clientType: CcSwitchClientType,
-  baseUrl: string
+  baseUrl: string,
+  codexConfigDefaultModel?: string
 ): CcSwitchImportConfig {
+  const configuredModel = codexConfigDefaultModel?.trim()
   switch (platform || 'anthropic') {
     case 'antigravity':
       return {
@@ -71,10 +63,8 @@ export function resolveCcSwitchImportConfig(
     case 'openai':
       return {
         app: 'codex',
-        // CC Switch's Codex provider appends the OpenAI-compatible path itself.
-        // Passing /v1 here can make the client request /v1/v1/....
-        endpoint: withoutTrailingSlashes(baseUrl),
-        model: OPENAI_CC_SWITCH_CODEX_MODEL
+        endpoint: withV1Endpoint(baseUrl),
+        model: configuredModel || OPENAI_CC_SWITCH_FALLBACK_MODEL
       }
     case 'composite':
       // Composite keys serve /v1/messages, /v1/responses and /v1beta, so the
@@ -88,8 +78,8 @@ export function resolveCcSwitchImportConfig(
       if (clientType === 'codex-http' || clientType === 'codex-websocket') {
         return {
           app: 'codex',
-          endpoint: withoutTrailingSlashes(baseUrl),
-          model: OPENAI_CC_SWITCH_CODEX_MODEL
+          endpoint: withV1Endpoint(baseUrl),
+          model: configuredModel || getCodexDefaultModel('composite')
         }
       }
       return {
@@ -105,7 +95,7 @@ export function resolveCcSwitchImportConfig(
       return {
         app: 'grokbuild',
         endpoint: withV1Endpoint(baseUrl),
-        model: GROK_CC_SWITCH_MODEL
+        model: configuredModel || getCodexDefaultModel('grok')
       }
     default:
       return {
@@ -116,7 +106,12 @@ export function resolveCcSwitchImportConfig(
 }
 
 export function buildCcSwitchImportDeeplink(input: CcSwitchImportDeeplinkInput): string {
-  const config = resolveCcSwitchImportConfig(input.platform, input.clientType, input.baseUrl)
+  const config = resolveCcSwitchImportConfig(
+    input.platform,
+    input.clientType,
+    input.baseUrl,
+    input.codexConfigDefaultModel
+  )
   const entries: [string, string][] = [
     ['resource', 'provider'],
     ['app', config.app],
@@ -145,18 +140,18 @@ export function buildCcSwitchImportDeeplink(input: CcSwitchImportDeeplinkInput):
   } else if (config.app === 'codex') {
     // CC Switch's embedded-config import preserves provider auth and headers.
     // It deliberately leaves global [features] settings to the user.
-    const transport = input.clientType === 'codex-http' || input.clientType === 'codex-websocket'
-      ? `supports_websockets = ${input.clientType === 'codex-websocket'}\n`
-      : ''
+    // Keep the site name on the card and OpenAI in TOML for remote compaction.
+    const reviewModel = input.codexConfigReviewModel?.trim()
     const codexConfig = `model_provider = "sub2api"
 model = ${JSON.stringify(config.model)}
-web_search = "live"
-
+${reviewModel ? `review_model = ${JSON.stringify(reviewModel)}\n` : ''}
 [model_providers.sub2api]
-name = "Sub2API"
+name = "OpenAI"
 base_url = ${JSON.stringify(config.endpoint)}
+model_catalog_url = ${JSON.stringify(config.endpoint + '/models')}
 wire_api = "responses"
-${transport}${buildCodexApiKeyAuthConfig(input.apiKey)}
+supports_websockets = ${input.clientType === 'codex-websocket'}
+${buildCodexApiKeyAuthConfig(input.apiKey)}
 `
     payload = JSON.stringify({ config: codexConfig })
   }
