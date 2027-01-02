@@ -78,7 +78,7 @@ func (r *userGroupRateRepository) ListUserSessionLimits(ctx context.Context, use
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	result := make([]service.UserGroupSessionStatus, 0)
 	for rows.Next() {
 		var g service.UserGroupSessionStatus

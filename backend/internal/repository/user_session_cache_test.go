@@ -94,7 +94,7 @@ func testUserSessionAtomicity(t *testing.T, client *redis.Client) {
 func TestUserSessionAtomicity(t *testing.T) {
 	r := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: r.Addr()})
-	defer client.Close()
+	t.Cleanup(func() { require.NoError(t, client.Close()) })
 	testUserSessionAtomicity(t, client)
 }
 
@@ -102,7 +102,7 @@ func TestUserSessionDeadlines(t *testing.T) {
 	ctx := context.Background()
 	r := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: r.Addr()})
-	defer client.Close()
+	t.Cleanup(func() { require.NoError(t, client.Close()) })
 	cache := NewSessionLimitCache(client, 5)
 	l := service.SessionLease{UserID: 42, GroupID: 7, Limit: 1, Member: "one", TTL: time.Minute}
 	now := time.Unix(1800000000, 0)

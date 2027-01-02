@@ -207,7 +207,7 @@ func (q *userSession) run() {
 		d := q.delivery
 		q.mu.Unlock()
 		confirmed := !d.At.IsZero()
-		if d.At == published {
+		if d.At.Equal(published) {
 			d = SessionDelivery{}
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
