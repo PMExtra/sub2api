@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -315,6 +316,12 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 		APIKeyID:  apiKey.ID,
 	}
 	sessionHash := h.gatewayService.GenerateSessionHash(parsedReq)
+	intercept := sync.OnceValue(func() InterceptType {
+		return detectInterceptType(body, reqModel, parsedReq.MaxTokens, isClaudeCodeClient)
+	})
+	sessionCtx, finishSessions := h.gatewayService.WithMessagesSession(c.Request.Context(), subject.UserID, apiKey, sessionHash, parsedReq, func() bool { return intercept() != InterceptTypeNone })
+	defer finishSessions()
+	c.Request = c.Request.WithContext(sessionCtx)
 
 	// [DEBUG-STICKY] 打印会话 hash 生成结果
 	reqLog.Info("sticky.session_hash_generated",
@@ -424,7 +431,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 
 			// 检查请求拦截（预热请求、SUGGESTION MODE等）
 			if account.IsInterceptWarmupEnabled() {
-				interceptType := detectInterceptType(body, reqModel, parsedReq.MaxTokens, isClaudeCodeClient)
+				interceptType := intercept()
 				if interceptType != InterceptTypeNone {
 					if selection.Acquired && selection.ReleaseFunc != nil {
 						selection.ReleaseFunc()
@@ -768,6 +775,9 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 			}
 			selection, err := h.gatewayService.SelectAccountWithLoadAwareness(selectCtx, schedAPIKey.GroupID, sessionKey, schedReqModel, fs.FailedAccountIDs, parsedReq.MetadataUserID, subject.UserID)
 			if err != nil {
+				if handleUserSessionLimit(c, err, streamStarted, h.handleStreamingAwareError) {
+					return
+				}
 				if failoverClientGone(c) {
 					reqLog.Info("gateway.account_select_aborted_client_disconnected", zap.Error(err))
 					return
@@ -934,7 +944,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 
 			// 检查请求拦截（预热请求、SUGGESTION MODE等）
 			if account.IsInterceptWarmupEnabled() {
-				interceptType := detectInterceptType(body, reqModel, parsedReq.MaxTokens, isClaudeCodeClient)
+				interceptType := intercept()
 				if interceptType != InterceptTypeNone {
 					if selection.Acquired && selection.ReleaseFunc != nil {
 						selection.ReleaseFunc()
@@ -948,6 +958,8 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				}
 			}
 
+			// 选号已注册账号会话，等待失败或策略否决也需要回收。
+			sessionSlotAccounts[account.ID] = account
 			// 3. 获取账号并发槽位
 			accountReleaseFunc := selection.ReleaseFunc
 			if !selection.Acquired {
@@ -2340,6 +2352,19 @@ func (h *GatewayHandler) mapUpstreamError(statusCode int) (int, string, string) 
 	default:
 		return http.StatusBadGateway, "upstream_error", "Upstream request failed"
 	}
+}
+
+func handleUserSessionLimit(c *gin.Context, err error, started bool, write func(*gin.Context, int, string, string, bool)) bool {
+	var denied *service.SessionLimitError
+	if !errors.As(err, &denied) {
+		return false
+	}
+	started = started || c.Writer.Written()
+	if !started {
+		c.Header("Retry-After", strconv.Itoa(denied.RetryAfter))
+	}
+	write(c, http.StatusTooManyRequests, "rate_limit_error", denied.Error(), started)
+	return true
 }
 
 // handleStreamingAwareError handles errors that may occur after streaming has started

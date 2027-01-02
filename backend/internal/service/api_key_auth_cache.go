@@ -52,7 +52,8 @@ type APIKeyAuthUserSnapshot struct {
 
 	// UserGroupRPMOverride 该 API Key 对应的 (user, group) 专属 RPM 覆盖值。
 	// nil = 无 override（回退到 group/user 级）；0 = 不限流；>0 = 专属上限。
-	UserGroupRPMOverride *int `json:"user_group_rpm_override,omitempty"`
+	UserGroupRPMOverride         *int `json:"user_group_rpm_override,omitempty"`
+	UserGroupMaxSessionsOverride *int `json:"user_group_max_sessions_override,omitempty"`
 	// UserGroupRPMOverrideGroupID 是成功查询 override 的分组（0 = 未查询或查询失败），
 	// 让 checkRPM 区分"该分组确认无 override"与"需要回源"。
 	UserGroupRPMOverrideGroupID int64 `json:"user_group_rpm_override_group_id,omitempty"`
@@ -119,7 +120,8 @@ type APIKeyAuthGroupSnapshot struct {
 	CodexModelsManifestConfig GroupCodexModelsManifestConfig `json:"codex_models_manifest_config,omitempty"`
 
 	// RPMLimit 分组级每分钟请求数上限（0 = 不限制）；用于 billing_cache_service.checkRPM 级联判断。
-	RPMLimit int `json:"rpm_limit"`
+	RPMLimit    int `json:"rpm_limit"`
+	MaxSessions int `json:"max_sessions"`
 
 	// MaxReasoningEffort Anthropic/OpenAI 请求的推理强度上限，空字符串表示不限制。
 	MaxReasoningEffort string `json:"max_reasoning_effort,omitempty"`

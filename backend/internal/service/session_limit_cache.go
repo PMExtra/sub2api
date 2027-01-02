@@ -13,6 +13,7 @@ import (
 //
 // 会话在空闲超时后自动过期，无需手动清理
 type SessionLimitCache interface {
+	UserGroupSessionCache
 	// RegisterSession 注册会话活动
 	// - 如果会话已存在，刷新其时间戳并返回 true
 	// - 如果会话不存在且活跃会话数 < maxSessions，添加新会话并返回 true

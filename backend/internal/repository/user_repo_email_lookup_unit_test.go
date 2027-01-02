@@ -29,6 +29,10 @@ func newUserEntRepo(t *testing.T) (*userRepository, *dbent.Client) {
 	_, err = db.Exec("PRAGMA foreign_keys = ON")
 	require.NoError(t, err)
 
+	// This shared override table is managed by SQL migrations outside Ent.
+	_, err = db.Exec("CREATE TABLE user_group_rate_multipliers (user_id INTEGER, group_id INTEGER, PRIMARY KEY (user_id, group_id))")
+	require.NoError(t, err)
+
 	drv := entsql.OpenDB(dialect.SQLite, db)
 	client := enttest.NewClient(t, enttest.WithOptions(dbent.Driver(drv)))
 	t.Cleanup(func() { _ = client.Close() })

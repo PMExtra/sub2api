@@ -259,6 +259,7 @@ func (s *GatewayService) ForwardAsResponses(
 	// 13. Handle normal response (convert Anthropic → Responses)
 	var result *ForwardResult
 	var handleErr error
+	sessionWriter(c, account)
 	if clientStream {
 		writerSizeBeforeStream := c.Writer.Size()
 		result, handleErr = s.handleResponsesStreamingResponse(resp, c, originalModel, mappedModel, reasoningEffort, startTime, clientToolMapping)
@@ -684,7 +685,7 @@ func (s *GatewayService) handleResponsesBufferedStreamingResponse(
 		if err != nil {
 			return nil, fmt.Errorf("restore responses client tools: %w", err)
 		}
-		c.Data(http.StatusOK, "application/json; charset=utf-8", respBytes)
+		writeSessionResponse(c, nil, http.StatusOK, "application/json; charset=utf-8", respBytes)
 	} else {
 		c.JSON(http.StatusOK, responsesResp)
 	}
@@ -734,6 +735,7 @@ func (s *GatewayService) handleResponsesStreamingResponse(
 	toolNameRestorer := newToolNameStreamRestorer(toolNameRewriteFromContext(c))
 	var usage ClaudeUsage
 	var firstTokenMs *int
+	session := sessionWriter(c, nil)
 	firstChunk := true
 	writerSizeBeforeStream := c.Writer.Size()
 
@@ -809,6 +811,9 @@ func (s *GatewayService) handleResponsesStreamingResponse(
 				if _, err := fmt.Fprintf(c.Writer, "event: %s\ndata: %s\n\n", eventType, restored); err != nil {
 					stream.markClientDisconnected()
 					return
+				}
+				if session != nil && responsesSessionOutput(eventType, restored) {
+					session.delivered(c.Request.Context(), session.serving)
 				}
 			}
 		}

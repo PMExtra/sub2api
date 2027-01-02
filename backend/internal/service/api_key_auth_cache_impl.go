@@ -14,7 +14,7 @@ import (
 	"github.com/dgraph-io/ristretto"
 )
 
-const apiKeyAuthSnapshotVersion = 29 // v29: group image_price_8k
+const apiKeyAuthSnapshotVersion = 30 // group defaults and user-specific Claude session limits
 
 type apiKeyAuthCacheConfig struct {
 	l1Size        int
@@ -369,14 +369,15 @@ func (s *APIKeyService) snapshotFromAPIKey(ctx context.Context, apiKey *APIKey) 
 		},
 	}
 
-	// 填充 (user, group) RPM override —— snapshot 构建时查一次 DB，后续请求零 DB 往返。
+	// 填充 (user, group) RPM 和会话上限 override —— snapshot 构建时查一次 DB，后续请求零 DB 往返。
 	if apiKey.GroupID != nil && *apiKey.GroupID > 0 && s.userGroupRateRepo != nil {
-		override, err := s.userGroupRateRepo.GetRPMOverrideByUserAndGroup(ctx, apiKey.UserID, *apiKey.GroupID)
+		override, sessions, err := s.userGroupRateRepo.GetLimitsByUserAndGroup(ctx, apiKey.UserID, *apiKey.GroupID)
 		if err == nil {
 			snapshot.User.UserGroupRPMOverride = override
+			snapshot.User.UserGroupMaxSessionsOverride = sessions
 			snapshot.User.UserGroupRPMOverrideGroupID = *apiKey.GroupID
 		}
-		// 查询失败时不记录分组，checkRPM 会回退到 DB 查询
+		// 查询失败时不记录分组，RPM 和会话准入均可回源。
 	}
 	if apiKey.Group != nil {
 		snapshot.Group = &APIKeyAuthGroupSnapshot{
@@ -429,6 +430,7 @@ func (s *APIKeyService) snapshotFromAPIKey(ctx context.Context, apiKey *APIKey) 
 			ModelAllowlist:                  apiKey.Group.ModelAllowlist,
 			CodexModelsManifestConfig:       apiKey.Group.CodexModelsManifestConfig,
 			RPMLimit:                        apiKey.Group.RPMLimit,
+			MaxSessions:                     apiKey.Group.MaxSessions,
 			MaxReasoningEffort:              apiKey.Group.MaxReasoningEffort,
 			MaxReasoningEffortOverLimit:     apiKey.Group.MaxReasoningEffortOverLimit,
 			ReasoningEffortMappings:         apiKey.Group.ReasoningEffortMappings,
@@ -465,23 +467,24 @@ func (s *APIKeyService) snapshotToAPIKey(key string, snapshot *APIKeyAuthSnapsho
 		RateLimit1d: snapshot.RateLimit1d,
 		RateLimit7d: snapshot.RateLimit7d,
 		User: &User{
-			ID:                          snapshot.User.ID,
-			Status:                      snapshot.User.Status,
-			Role:                        snapshot.User.Role,
-			Balance:                     snapshot.User.Balance,
-			Concurrency:                 snapshot.User.Concurrency,
-			AllowedGroups:               snapshot.User.AllowedGroups,
-			Email:                       snapshot.User.Email,
-			Username:                    snapshot.User.Username,
-			BalanceNotifyEnabled:        snapshot.User.BalanceNotifyEnabled,
-			RestrictPublicGroups:        snapshot.User.RestrictPublicGroups,
-			BalanceNotifyThresholdType:  snapshot.User.BalanceNotifyThresholdType,
-			BalanceNotifyThreshold:      snapshot.User.BalanceNotifyThreshold,
-			BalanceNotifyExtraEmails:    snapshot.User.BalanceNotifyExtraEmails,
-			TotalRecharged:              snapshot.User.TotalRecharged,
-			RPMLimit:                    snapshot.User.RPMLimit,
-			UserGroupRPMOverride:        snapshot.User.UserGroupRPMOverride,
-			UserGroupRPMOverrideGroupID: snapshot.User.UserGroupRPMOverrideGroupID,
+			ID:                           snapshot.User.ID,
+			Status:                       snapshot.User.Status,
+			Role:                         snapshot.User.Role,
+			Balance:                      snapshot.User.Balance,
+			Concurrency:                  snapshot.User.Concurrency,
+			AllowedGroups:                snapshot.User.AllowedGroups,
+			Email:                        snapshot.User.Email,
+			Username:                     snapshot.User.Username,
+			BalanceNotifyEnabled:         snapshot.User.BalanceNotifyEnabled,
+			RestrictPublicGroups:         snapshot.User.RestrictPublicGroups,
+			BalanceNotifyThresholdType:   snapshot.User.BalanceNotifyThresholdType,
+			BalanceNotifyThreshold:       snapshot.User.BalanceNotifyThreshold,
+			BalanceNotifyExtraEmails:     snapshot.User.BalanceNotifyExtraEmails,
+			TotalRecharged:               snapshot.User.TotalRecharged,
+			RPMLimit:                     snapshot.User.RPMLimit,
+			UserGroupRPMOverride:         snapshot.User.UserGroupRPMOverride,
+			UserGroupMaxSessionsOverride: snapshot.User.UserGroupMaxSessionsOverride,
+			UserGroupRPMOverrideGroupID:  snapshot.User.UserGroupRPMOverrideGroupID,
 		},
 	}
 	if snapshot.Group != nil {
@@ -536,6 +539,7 @@ func (s *APIKeyService) snapshotToAPIKey(key string, snapshot *APIKeyAuthSnapsho
 			ModelAllowlist:                  snapshot.Group.ModelAllowlist,
 			CodexModelsManifestConfig:       snapshot.Group.CodexModelsManifestConfig,
 			RPMLimit:                        snapshot.Group.RPMLimit,
+			MaxSessions:                     snapshot.Group.MaxSessions,
 			MaxReasoningEffort:              snapshot.Group.MaxReasoningEffort,
 			MaxReasoningEffortOverLimit:     snapshot.Group.MaxReasoningEffortOverLimit,
 			ReasoningEffortMappings:         snapshot.Group.ReasoningEffortMappings,

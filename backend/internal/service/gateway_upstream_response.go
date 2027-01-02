@@ -1107,13 +1107,16 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 		return []string{block}, string(newData), usagePatch, nil
 	}
 
+	session := sessionWriter(c, account)
 	flushCarry := func() {
 		if clientDisconnected || !c.Writer.Written() || toolNameRestorer == nil {
 			return
 		}
 		for _, rest := range toolNameRestorer.flush() {
 			block := "event: content_block_delta\ndata: " + string(rest) + "\n\n"
-			_, _ = io.WriteString(w, reverseToolNamesIfPresentString(c, block))
+			if _, err := io.WriteString(w, reverseToolNamesIfPresentString(c, block)); err == nil {
+				session.nativeBlock(c, block)
+			}
 		}
 		flusher.Flush()
 	}
@@ -1134,6 +1137,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 			markDisconnected()
 			return
 		}
+		session.nativeBlock(c, block)
 		flusher.Flush()
 		lastDataAt = time.Now()
 		resetKeepaliveTimer()
@@ -1155,6 +1159,9 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 		if _, werr := io.WriteString(w, "\n\n"); werr != nil {
 			markDisconnected()
 			return
+		}
+		if session != nil && nativeSessionOutput(string(ev)) {
+			session.delivered(c.Request.Context(), account)
 		}
 		flusher.Flush()
 		lastDataAt = time.Now()
@@ -1670,7 +1677,7 @@ func (s *GatewayService) handleNonStreamingResponse(ctx context.Context, resp *h
 	body = reverseToolNamesIfPresent(c, body)
 
 	// 写入响应
-	c.Data(resp.StatusCode, contentType, body)
+	writeSessionResponse(c, account, resp.StatusCode, contentType, body)
 
 	return &response.Usage, nil
 }

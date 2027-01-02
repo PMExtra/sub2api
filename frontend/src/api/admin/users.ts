@@ -430,7 +430,22 @@ export async function resetPlatformQuotaWindow(
   return data
 }
 
+export interface UserGroupSessionStatus {
+  group_id: number
+  group_name: string
+  max_sessions: number
+  max_sessions_override: number | null
+  limit: number
+  usage: { confirmed: number; reserved: number; retry_after: number } | null
+}
+
+export async function getSessionStatus(id: number): Promise<UserGroupSessionStatus[]> {
+  const { data } = await apiClient.get<UserGroupSessionStatus[]>(`/admin/users/${id}/session-status`)
+  return data
+}
+
 export const usersAPI = {
+  getSessionStatus,
   list,
   getById,
   create,

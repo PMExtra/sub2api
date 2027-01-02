@@ -71,6 +71,11 @@ type compatStreamUsageRun struct {
 // closeUpstream 为 false 时保持连接不再发送数据。
 func runCompatStreamUsageHandler(t *testing.T, endpoint, upstreamStream string, closeUpstream bool) compatStreamUsageRun {
 	t.Helper()
+	return runClaudeHandler(t, endpoint, upstreamStream, closeUpstream, true, nil)
+}
+
+func runClaudeHandler(t *testing.T, endpoint, upstreamStream string, closeUpstream, stream bool, sessions *handlerSessionCache) compatStreamUsageRun {
+	t.Helper()
 	cfg := &config.Config{Gateway: config.GatewayConfig{StreamDataIntervalTimeout: 1}}
 	groupID := int64(9300)
 	group := &service.Group{ID: groupID, Hydrated: true, Platform: service.PlatformAnthropic, Status: service.StatusActive, RateMultiplier: 1}
@@ -80,7 +85,19 @@ func runCompatStreamUsageHandler(t *testing.T, endpoint, upstreamStream string, 
 		Credentials:   map[string]any{"api_key": "test-key"},
 		AccountGroups: []service.AccountGroup{{AccountID: 9301, GroupID: groupID}},
 	}
-	snapshot := service.NewSchedulerSnapshotService(&fakeSchedulerCache{accounts: []*service.Account{account}}, nil, nil, nil, nil)
+	accounts := []*service.Account{account}
+	var sessionCache service.SessionLimitCache
+	if sessions != nil {
+		sessionCache = sessions
+		group.MaxSessions = 2
+		account.Type = service.AccountTypeSetupToken
+		account.Credentials = map[string]any{"access_token": "test-token"}
+		account.Extra = map[string]any{"session_idle_timeout_minutes": 3}
+		if sessions.mixed {
+			accounts = append(accounts, &service.Account{ID: 9304, Platform: service.PlatformAnthropic, Type: service.AccountTypeAPIKey, Status: service.StatusActive, Schedulable: true, Concurrency: 1, Credentials: map[string]any{"api_key": "test-key"}, AccountGroups: []service.AccountGroup{{AccountID: 9304, GroupID: groupID}}})
+		}
+	}
+	snapshot := service.NewSchedulerSnapshotService(&fakeSchedulerCache{accounts: accounts}, nil, nil, nil, nil)
 	run := compatStreamUsageRun{
 		rec:         httptest.NewRecorder(),
 		usageRepo:   &openAIWSUsageHandlerUsageLogRepoStub{created: make(chan *service.UsageLog, 2)},
@@ -104,7 +121,7 @@ func runCompatStreamUsageHandler(t *testing.T, endpoint, upstreamStream string, 
 	gw := service.NewGatewayService(
 		nil, &fakeGroupRepo{group: group}, run.usageRepo, run.billingRepo, nil, nil, nil, nil, cfg,
 		snapshot, nil, service.NewBillingService(cfg, nil), nil, nil, nil, run.upstream,
-		&service.DeferredService{}, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+		&service.DeferredService{}, nil, sessionCache, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 	)
 	h := &GatewayHandler{
 		gatewayService: gw, billingCacheService: billingCache, cfg: cfg, maxAccountSwitches: 1,
@@ -112,8 +129,11 @@ func runCompatStreamUsageHandler(t *testing.T, endpoint, upstreamStream string, 
 	}
 
 	body := `{"model":"claude-sonnet-4.5","stream":true,"input":"hello"}`
-	if endpoint == "chat/completions" {
+	if endpoint != "responses" {
 		body = `{"model":"claude-sonnet-4.5","stream":true,"messages":[{"role":"user","content":"hello"}]}`
+	}
+	if !stream {
+		body = strings.Replace(body, "true", "false", 1)
 	}
 	c, _ := gin.CreateTestContext(run.rec)
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/"+endpoint, bytes.NewBufferString(body))
@@ -124,6 +144,8 @@ func runCompatStreamUsageHandler(t *testing.T, endpoint, upstreamStream string, 
 
 	if endpoint == "chat/completions" {
 		h.ChatCompletions(c)
+	} else if endpoint == "messages" {
+		h.Messages(c)
 	} else {
 		h.Responses(c)
 	}

@@ -52,6 +52,11 @@ func (r *keyBillingRouteRateRepo) GetByUserAndGroup(context.Context, int64, int6
 	return nil, nil
 }
 
+func (s *keyBillingRouteRateRepo) GetLimitsByUserAndGroup(ctx context.Context, u, g int64) (*int, *int, error) {
+	v, err := s.GetRPMOverrideByUserAndGroup(ctx, u, g)
+	return v, nil, err
+}
+
 func (r *keyBillingRouteRateRepo) GetRPMOverrideByUserAndGroup(context.Context, int64, int64) (*int, error) {
 	return nil, nil
 }

@@ -250,7 +250,8 @@ type CreateGroupRequest struct {
 	// 固定账号 manifest 配置；创建路径禁止开启，仅编辑可配置。
 	CodexModelsManifestConfig service.GroupCodexModelsManifestConfig `json:"codex_models_manifest_config"`
 	// 分组 RPM 上限（0 = 不限制）
-	RPMLimit int `json:"rpm_limit"`
+	RPMLimit    int `json:"rpm_limit"`
+	MaxSessions int `json:"max_sessions" binding:"omitempty,min=0,max=2147483647"`
 	// Anthropic/OpenAI 请求推理强度上限，空字符串表示不限制。
 	MaxReasoningEffort string `json:"max_reasoning_effort"`
 	// 超过上限时的访问控制：downgrade（默认）或 deny。
@@ -329,7 +330,8 @@ type UpdateGroupRequest struct {
 	// 固定账号 manifest 配置；nil 表示不修改。
 	CodexModelsManifestConfig *service.GroupCodexModelsManifestConfig `json:"codex_models_manifest_config"`
 	// 分组 RPM 上限（0 = 不限制）；nil 表示未提供不改动
-	RPMLimit *int `json:"rpm_limit"`
+	RPMLimit    *int `json:"rpm_limit"`
+	MaxSessions *int `json:"max_sessions" binding:"omitempty,min=0,max=2147483647"`
 	// Anthropic/OpenAI 请求推理强度上限；空字符串清除，nil 不修改。
 	MaxReasoningEffort *string `json:"max_reasoning_effort"`
 	// 超过上限时的访问控制；空字符串视为 downgrade，nil 不修改。
@@ -733,6 +735,7 @@ func (h *GroupHandler) Create(c *gin.Context) {
 		ModelAllowlist:                  req.ModelAllowlist,
 		CodexModelsManifestConfig:       req.CodexModelsManifestConfig,
 		RPMLimit:                        req.RPMLimit,
+		MaxSessions:                     req.MaxSessions,
 		MaxReasoningEffort:              req.MaxReasoningEffort,
 		MaxReasoningEffortOverLimit:     req.MaxReasoningEffortOverLimit,
 		ReasoningEffortMappings:         req.ReasoningEffortMappings,
@@ -883,6 +886,7 @@ func (h *GroupHandler) Update(c *gin.Context) {
 		ModelAllowlist:                  req.ModelAllowlist,
 		CodexModelsManifestConfig:       req.CodexModelsManifestConfig,
 		RPMLimit:                        req.RPMLimit,
+		MaxSessions:                     req.MaxSessions,
 		MaxReasoningEffort:              req.MaxReasoningEffort,
 		MaxReasoningEffortOverLimit:     req.MaxReasoningEffortOverLimit,
 		ReasoningEffortMappings:         req.ReasoningEffortMappings,
@@ -1129,6 +1133,57 @@ func (h *GroupHandler) ClearGroupRPMOverrides(c *gin.Context) {
 	}
 
 	response.Success(c, gin.H{"message": "RPM overrides cleared successfully"})
+}
+
+// BatchSetGroupSessionOverridesRequest represents batch set session_override request
+type BatchSetGroupSessionOverridesRequest struct {
+	Entries []service.GroupSessionOverrideInput `json:"entries" binding:"required"`
+}
+
+// BatchSetGroupSessionOverrides handles batch setting session_override for users in a group
+// PUT /api/v1/admin/groups/:id/session-overrides
+func (h *GroupHandler) BatchSetGroupSessionOverrides(c *gin.Context) {
+	if h.rejectUnsupportedSimpleModeOperation(c, "advanced") {
+		return
+	}
+	groupID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || groupID <= 0 {
+		response.BadRequest(c, "Invalid group ID")
+		return
+	}
+
+	var req BatchSetGroupSessionOverridesRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "Invalid request: "+err.Error())
+		return
+	}
+
+	if err := h.adminService.BatchSetGroupSessionOverrides(c.Request.Context(), groupID, req.Entries); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+
+	response.Success(c, gin.H{"message": "Session overrides updated successfully"})
+}
+
+// ClearGroupSessionOverrides handles clearing all session_override for a group
+// DELETE /api/v1/admin/groups/:id/session-overrides
+func (h *GroupHandler) ClearGroupSessionOverrides(c *gin.Context) {
+	if h.rejectUnsupportedSimpleModeOperation(c, "advanced") {
+		return
+	}
+	groupID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || groupID <= 0 {
+		response.BadRequest(c, "Invalid group ID")
+		return
+	}
+
+	if err := h.adminService.BatchSetGroupSessionOverrides(c.Request.Context(), groupID, []service.GroupSessionOverrideInput{}); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+
+	response.Success(c, gin.H{"message": "Session overrides cleared successfully"})
 }
 
 // UpdateSortOrderRequest represents the request to update group sort orders

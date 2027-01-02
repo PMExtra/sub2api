@@ -330,6 +330,11 @@ func DefaultMappedModel(v string) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldDefaultMappedModel, v))
 }
 
+// MaxSessions applies equality check predicate on the "max_sessions" field. It's identical to MaxSessionsEQ.
+func MaxSessions(v int) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldMaxSessions, v))
+}
+
 // RpmLimit applies equality check predicate on the "rpm_limit" field. It's identical to RpmLimitEQ.
 func RpmLimit(v int) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldRpmLimit, v))
@@ -2473,6 +2478,46 @@ func DefaultMappedModelEqualFold(v string) predicate.Group {
 // DefaultMappedModelContainsFold applies the ContainsFold predicate on the "default_mapped_model" field.
 func DefaultMappedModelContainsFold(v string) predicate.Group {
 	return predicate.Group(sql.FieldContainsFold(FieldDefaultMappedModel, v))
+}
+
+// MaxSessionsEQ applies the EQ predicate on the "max_sessions" field.
+func MaxSessionsEQ(v int) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldMaxSessions, v))
+}
+
+// MaxSessionsNEQ applies the NEQ predicate on the "max_sessions" field.
+func MaxSessionsNEQ(v int) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldMaxSessions, v))
+}
+
+// MaxSessionsIn applies the In predicate on the "max_sessions" field.
+func MaxSessionsIn(vs ...int) predicate.Group {
+	return predicate.Group(sql.FieldIn(FieldMaxSessions, vs...))
+}
+
+// MaxSessionsNotIn applies the NotIn predicate on the "max_sessions" field.
+func MaxSessionsNotIn(vs ...int) predicate.Group {
+	return predicate.Group(sql.FieldNotIn(FieldMaxSessions, vs...))
+}
+
+// MaxSessionsGT applies the GT predicate on the "max_sessions" field.
+func MaxSessionsGT(v int) predicate.Group {
+	return predicate.Group(sql.FieldGT(FieldMaxSessions, v))
+}
+
+// MaxSessionsGTE applies the GTE predicate on the "max_sessions" field.
+func MaxSessionsGTE(v int) predicate.Group {
+	return predicate.Group(sql.FieldGTE(FieldMaxSessions, v))
+}
+
+// MaxSessionsLT applies the LT predicate on the "max_sessions" field.
+func MaxSessionsLT(v int) predicate.Group {
+	return predicate.Group(sql.FieldLT(FieldMaxSessions, v))
+}
+
+// MaxSessionsLTE applies the LTE predicate on the "max_sessions" field.
+func MaxSessionsLTE(v int) predicate.Group {
+	return predicate.Group(sql.FieldLTE(FieldMaxSessions, v))
 }
 
 // RpmLimitEQ applies the EQ predicate on the "rpm_limit" field.

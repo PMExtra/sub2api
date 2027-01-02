@@ -131,7 +131,9 @@ func (c StubGatewayCache) GetReasoningContent(_ context.Context, _ string) (stri
 
 var _ service.SessionLimitCache = StubSessionLimitCache{}
 
-type StubSessionLimitCache struct{}
+type StubSessionLimitCache struct {
+	service.UserGroupSessionCache
+}
 
 func (c StubSessionLimitCache) RegisterSession(_ context.Context, _ int64, _ string, _ int, _ time.Duration) (bool, error) {
 	return true, nil

@@ -1196,6 +1196,7 @@ func (s *GatewayService) BindStickySessionUnlessRebound(ctx context.Context, gro
 type stickySelectionTrackerKey struct{}
 
 type stickySelectionTracker struct {
+	sessionHash      string
 	initialAccountID int64
 	initialKnown     bool
 	cleared          bool
