@@ -28,6 +28,10 @@ assert_missing() {
 }
 
 export FAKE_CONTAINER_STATE="${STATE_DIR}"
+if [[ "$OSTYPE" == linux* ]]; then
+    # Only this test needs BSD stat and Apple's plutil on Linux.
+    export PATH="${TEST_DIR}/fixtures/linux:${PATH}"
+fi
 export PATH="${TEST_DIR}/fixtures/bin:${PATH}"
 export SUB2API_ENV_FILE="${ENV_FILE}"
 

@@ -1,0 +1,30 @@
+name: Apple Container
+
+on:
+  push:
+    paths:
+      - deploy/apple-container.sh
+      - deploy/.env.example
+      - deploy/tests/apple-container-test.sh
+      - deploy/tests/fixtures/bin/**
+      - .github/workflows/apple-container.yml
+  pull_request:
+    paths:
+      - deploy/apple-container.sh
+      - deploy/.env.example
+      - deploy/tests/apple-container-test.sh
+      - deploy/tests/fixtures/bin/**
+      - .github/workflows/apple-container.yml
+
+permissions:
+  contents: read
+
+jobs:
+  apple-container:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check Apple Container with native macOS tools
+        run: |
+          /bin/bash -n deploy/apple-container.sh
+          /bin/bash deploy/tests/apple-container-test.sh
