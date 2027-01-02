@@ -91,7 +91,7 @@ func (c *UsageBillingLaneCombiner) Apply(ctx context.Context, cmd *UsageBillingC
 		return c.repo.Apply(ctx, cmd)
 	}
 	cmd.Normalize()
-	if cmd.RequestID == "" {
+	if cmd.RequestID == "" || cmd.VideoHoldID != 0 {
 		return c.repo.Apply(ctx, cmd)
 	}
 	if ctx == nil {

@@ -910,6 +910,7 @@ func provideAppLifecycle(
 				}},
 				{"OpenAIWSPool", func() error {
 					if openAIGateway != nil {
+						openAIGateway.StopVideoHoldWorker()
 						openAIGateway.CloseOpenAIWSPool()
 					}
 					return nil
