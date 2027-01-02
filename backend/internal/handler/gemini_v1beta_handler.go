@@ -400,6 +400,7 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 
 	// 解析渠道级模型映射
 	channelMapping, _ := h.gatewayService.ResolveChannelMappingAndRestrict(c.Request.Context(), apiKey.GroupID, modelName)
+	service.SetResponseModelExposure(c, channelMapping.ExposeResponseModel)
 	reqModel := modelName // 保存映射前的原始模型名
 	if action != "countTokens" && geminiImageGenerationRejected(c, apiKey, body, urlModel, reqModel, channelMapping.MappedModel) {
 		googleError(c, http.StatusBadRequest, service.ImageGenerationPermissionMessage())

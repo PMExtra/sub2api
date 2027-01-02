@@ -322,7 +322,7 @@ func (s *OpenAIGatewayService) handleResponsesBufferedFromNativeAnthropic(
 		finalResp.Model = upstreamModel
 	}
 	responsesResp := apicompat.AnthropicToResponsesResponse(finalResp)
-	responsesResp.Model = originalModel
+	responsesResp.Model = declaredResponseModel(c, originalModel, upstreamModel, finalResp.Model)
 
 	if s.responseHeaderFilter != nil {
 		responseheaders.WriteFilteredHeaders(c.Writer.Header(), resp.Header, s.responseHeaderFilter)
@@ -452,6 +452,7 @@ func (s *OpenAIGatewayService) handleResponsesStreamingFromNativeAnthropic(
 			mergeAnthropicUsage(&usage, *event.Usage)
 		}
 		if event.Type == "message_start" && event.Message != nil {
+			state.Model = declaredResponseModel(c, originalModel, upstreamModel, event.Message.Model)
 			mergeAnthropicUsage(&usage, event.Message.Usage)
 		}
 

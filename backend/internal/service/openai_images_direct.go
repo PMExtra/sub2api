@@ -276,9 +276,12 @@ func (s *OpenAIGatewayService) handleCodexDirectImagesNonStreamingResponse(resp 
 			observer.Observe(result.Model, true)
 		}
 	}
-	clientModel := strings.TrimSpace(parsed.Model)
+	clientModel := clientResponseModel(c, strings.TrimSpace(parsed.Model), "")
 	if clientModel != "" {
-		for i := range gjson.GetBytes(body, "data").Array() {
+		for i, item := range gjson.GetBytes(body, "data").Array() {
+			if exposeResponseModel(c) && strings.TrimSpace(item.Get("model").String()) != "" {
+				continue
+			}
 			body, _ = sjson.SetBytes(body, fmt.Sprintf("data.%d.model", i), clientModel)
 		}
 	}

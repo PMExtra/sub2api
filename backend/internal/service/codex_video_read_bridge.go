@@ -1318,7 +1318,9 @@ func (s *OpenAIGatewayService) forwardOpenAICodexVideoRead(
 	if workingLease != nil {
 		_ = workingLease.SetInferResponseBytes(0)
 	}
-	if clientModel != "" {
+	if exposeResponseModel(c) {
+		finalPayload = fillResponseModel(c, finalPayload, upstreamModel, forwardInputModel)
+	} else if clientModel != "" {
 		fromModel := strings.TrimSpace(gjson.GetBytes(finalPayload, "model").String())
 		if fromModel == "" {
 			fromModel = firstNonEmpty(upstreamModel, forwardInputModel)

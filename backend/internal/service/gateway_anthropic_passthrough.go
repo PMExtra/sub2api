@@ -267,7 +267,7 @@ func (s *GatewayService) forwardAnthropicAPIKeyPassthroughWithInput(
 		firstTokenMs = streamResult.firstTokenMs
 		clientDisconnect = streamResult.clientDisconnect
 	} else {
-		usage, err = s.handleNonStreamingResponseAnthropicAPIKeyPassthrough(ctx, resp, c, account)
+		usage, err = s.handleNonStreamingResponseAnthropicAPIKeyPassthrough(ctx, resp, c, account, input.RequestModel)
 		if err != nil {
 			return nil, err
 		}
@@ -541,6 +541,9 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 	}
 	inPartialEvent := false
 	clientModel := compositeClientModel(ctx, "")
+	if exposeResponseModel(c) {
+		clientModel = ""
+	}
 
 	var pendingEventLines []string
 	currentEventName := ""
@@ -751,7 +754,11 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 					firstTokenMs = &ms
 				}
 
-				if clientModel != "" && dataType == "message_start" && gjson.Get(data, "message.model").Exists() {
+				if exposeResponseModel(c) && dataType == "message_start" && observer.Model() == "" {
+					if rewritten, err := sjson.Set(data, "message.model", model); err == nil {
+						line = "data: " + rewritten
+					}
+				} else if clientModel != "" && dataType == "message_start" && gjson.Get(data, "message.model").Exists() {
 					if rewritten, err := sjson.Set(data, "message.model", clientModel); err == nil {
 						line = "data: " + rewritten
 					}
@@ -1185,6 +1192,7 @@ func (s *GatewayService) handleNonStreamingResponseAnthropicAPIKeyPassthrough(
 	resp *http.Response,
 	c *gin.Context,
 	account *Account,
+	sent ...string,
 ) (*ClaudeUsage, error) {
 	if s.rateLimitService != nil {
 		s.rateLimitService.UpdateSessionWindow(ctx, account, resp.Header)
@@ -1221,7 +1229,11 @@ func (s *GatewayService) handleNonStreamingResponseAnthropicAPIKeyPassthrough(
 	if contentType == "" {
 		contentType = "application/json"
 	}
-	body = restoreCompositeClientModel(ctx, body)
+	if exposeResponseModel(c) {
+		body = fillResponseModel(c, body, firstNonEmpty(sent...), "")
+	} else {
+		body = restoreCompositeClientModel(ctx, body)
+	}
 	body = reverseToolNamesIfPresent(c, body)
 	c.Data(resp.StatusCode, contentType, body)
 	return usage, nil

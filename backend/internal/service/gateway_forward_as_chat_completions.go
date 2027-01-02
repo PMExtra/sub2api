@@ -519,7 +519,7 @@ func (s *GatewayService) handleCCBufferedFromAnthropic(
 		finalResp.Model = mappedModel
 	}
 	responsesResp := apicompat.AnthropicToResponsesResponse(finalResp)
-	ccResp := apicompat.ResponsesToChatCompletionsWithOptions(responsesResp, originalModel, apicompat.ResponsesToChatCompletionsOptions{
+	ccResp := apicompat.ResponsesToChatCompletionsWithOptions(responsesResp, clientResponseModel(c, originalModel, mappedModel), apicompat.ResponsesToChatCompletionsOptions{
 		AnthropicReasoningDetails: chatReplaysAnthropicThinking(mappedModel),
 	})
 
@@ -720,6 +720,10 @@ func (s *GatewayService) handleCCStreamingFromAnthropic(
 			ccState.IncludeUsage = ccState.IncludeUsage || anthropicChatStreamHasUsage(&event, string(payload))
 
 			observer.ObserveAnthropic(payload)
+			if exposeResponseModel(c) {
+				anthState.Model = clientResponseModel(c, originalModel, mappedModel)
+				ccState.Model = anthState.Model
+			}
 			MarkClaudeRefusalPayload(c, "", payload, &usage)
 			stream.observe(&event, string(payload))
 			if stream.upstreamErrType != "" {
