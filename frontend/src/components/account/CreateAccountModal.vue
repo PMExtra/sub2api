@@ -1533,7 +1533,7 @@
       <!-- Antigravity model restriction (applies to OAuth + Upstream) -->
       <!-- Antigravity 只支持模型映射模式，不支持白名单模式 -->
       <div v-if="form.platform === 'antigravity'" class="border-t border-gray-200 pt-4 dark:border-dark-600">
-        <label class="input-label">{{ t('admin.accounts.modelRestriction') }}</label>
+        <ModelRestrictionHeader v-model:mappings="antigravityModelMappings" />
 
         <!-- Mapping Mode Only (no toggle for Antigravity) -->
         <div>
@@ -1740,7 +1740,12 @@
 
         <!-- Model Restriction Section (Antigravity 已在上层条件排除) -->
         <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
-          <label class="input-label">{{ t('admin.accounts.modelRestriction') }}</label>
+          <ModelRestrictionHeader
+            v-model:models="allowedModels"
+            v-model:mappings="modelMappings"
+            v-model:mode="modelRestrictionMode"
+            :disabled="isOpenAIModelRestrictionDisabled"
+          />
 
           <div
             v-if="isOpenAIModelRestrictionDisabled"
@@ -1817,7 +1822,7 @@
               />
               <p class="text-xs text-gray-500 dark:text-gray-400">
                 {{ t('admin.accounts.selectedModels', { count: allowedModels.length }) }}
-                <span v-if="allowedModels.length === 0">{{
+                <span v-if="allowedModels.length === 0 && modelMappings.length === 0">{{
                   t('admin.accounts.supportsAllModels')
                 }}</span>
               </p>
@@ -2306,7 +2311,11 @@
 
         <!-- Model Restriction Section for Bedrock -->
         <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
-          <label class="input-label">{{ t('admin.accounts.modelRestriction') }}</label>
+          <ModelRestrictionHeader
+            v-model:models="allowedModels"
+            v-model:mappings="modelMappings"
+            v-model:mode="modelRestrictionMode"
+          />
 
           <!-- Mode Toggle -->
           <div class="mb-4 flex gap-2">
@@ -2347,7 +2356,7 @@
             />
             <p class="text-xs text-gray-500 dark:text-gray-400">
               {{ t('admin.accounts.selectedModels', { count: allowedModels.length }) }}
-              <span v-if="allowedModels.length === 0">{{ t('admin.accounts.supportsAllModels') }}</span>
+              <span v-if="allowedModels.length === 0 && modelMappings.length === 0">{{ t('admin.accounts.supportsAllModels') }}</span>
             </p>
           </div>
 
@@ -2639,7 +2648,12 @@
         v-if="(form.platform === 'openai' || form.platform === 'grok') && isOAuthFlow"
         class="border-t border-gray-200 pt-4 dark:border-dark-600"
       >
-        <label class="input-label">{{ t('admin.accounts.modelRestriction') }}</label>
+        <ModelRestrictionHeader
+          v-model:models="allowedModels"
+          v-model:mappings="modelMappings"
+          v-model:mode="modelRestrictionMode"
+          :disabled="isOpenAIModelRestrictionDisabled"
+        />
 
         <div
           v-if="isOpenAIModelRestrictionDisabled"
@@ -2690,7 +2704,7 @@
             />
             <p class="text-xs text-gray-500 dark:text-gray-400">
               {{ t('admin.accounts.selectedModels', { count: allowedModels.length }) }}
-              <span v-if="allowedModels.length === 0">{{
+              <span v-if="allowedModels.length === 0 && modelMappings.length === 0">{{
                 t('admin.accounts.supportsAllModels')
               }}</span>
             </p>
@@ -4411,7 +4425,6 @@ import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 
 import {
-  claudeModels,
   getPresetMappingsByPlatform,
   getModelsByPlatform,
   commonErrorCodes,
@@ -4461,6 +4474,7 @@ import Icon from '@/components/icons/Icon.vue'
 import ProxySelector from '@/components/common/ProxySelector.vue'
 import ProxyAdBanner from '@/components/common/ProxyAdBanner.vue'
 import GroupSelector from '@/components/common/GroupSelector.vue'
+import ModelRestrictionHeader from './ModelRestrictionHeader.vue'
 import ModelWhitelistSelector from '@/components/account/ModelWhitelistSelector.vue'
 import QuotaLimitCard from '@/components/account/QuotaLimitCard.vue'
 import Toggle from '@/components/common/Toggle.vue'
@@ -4899,7 +4913,7 @@ function selectOllamaCloudPlatform() {
   apiKeyBaseUrl.value = defaultCNBaseUrl('ollama_cloud', ollamaAccountMode.value, 'adaptive')
   resetAdaptiveBaseUrls('ollama_cloud', ollamaAccountMode.value)
   modelRestrictionMode.value = 'whitelist'
-  allowedModels.value = [...getModelsByPlatform('ollama_cloud')]
+  explicitWhitelist.value = null
 }
 function selectGenericMultiProtocolPlatform(platform: string) {
   form.platform = platform
@@ -4988,11 +5002,7 @@ const upstreamGroupSource = computed(() => {
 
 const syncPreviewCredentials = computed(() => {
   if (!apiKeyValue.value) return undefined
-  const modelMapping = buildModelMappingObject(
-    modelRestrictionMode.value,
-    allowedModels.value,
-    modelMappings.value
-  )
+  const modelMapping = buildModelRestrictionMapping()
   return {
     platform: form.platform,
     type: form.type,
@@ -5014,7 +5024,18 @@ const editResetTimezone = ref<string | null>(null)
 const modelMappings = ref<ModelMapping[]>([])
 const openAICompactModelMappings = ref<ModelMapping[]>([])
 const modelRestrictionMode = ref<'whitelist' | 'mapping'>('whitelist')
-const allowedModels = ref<string[]>([])
+// Platform defaults apply only until the user edits or pastes a whitelist.
+const explicitWhitelist = ref<string[] | null>(null)
+const allowedModels = computed<string[]>({
+  get: () => explicitWhitelist.value ?? (
+    modelRestrictionMode.value === 'whitelist' && !modelMappings.value.length
+      ? [...getModelsByPlatform(form.platform)]
+      : []
+  ),
+  set: models => { explicitWhitelist.value = models }
+})
+const buildModelRestrictionMapping = () =>
+  buildModelMappingObject('combined', allowedModels.value, modelMappings.value)
 const upstreamModelsPreviewed = ref(false)
 const DEFAULT_POOL_MODE_RETRY_COUNT = 3
 const MAX_POOL_MODE_RETRY_COUNT = 10
@@ -5501,8 +5522,7 @@ watch(
       adminAPI.tlsFingerprintProfiles.list()
         .then(profiles => { tlsFingerprintProfiles.value = profiles.map(p => ({ id: p.id, name: p.name })) })
         .catch(() => { tlsFingerprintProfiles.value = [] })
-      // Modal opened - fill related models
-      allowedModels.value = [...getModelsByPlatform(form.platform)]
+      explicitWhitelist.value = null
       // Antigravity: 默认使用映射模式并填充默认映射
       if (form.platform === 'antigravity') {
         antigravityModelRestrictionMode.value = 'mapping'
@@ -5566,7 +5586,7 @@ watch(
               : 'https://api.anthropic.com'
     }
     // Clear model-related settings
-    allowedModels.value = []
+    explicitWhitelist.value = null
     upstreamModelsPreviewed.value = false
     modelMappings.value = []
     if (newPlatform === 'typesafe') {
@@ -5579,7 +5599,6 @@ watch(
       // Ollama Cloud 后端保存期门禁拒绝空映射且无白名单的账号（防静默零计费），
       // 默认预填平台已定价模型白名单，使默认建号路径直接满足保存期门禁。
       modelRestrictionMode.value = 'whitelist'
-      allowedModels.value = [...getModelsByPlatform('ollama_cloud')]
     }
     // Antigravity: 默认使用映射模式并填充默认映射
     if (newPlatform === 'antigravity') {
@@ -5710,16 +5729,6 @@ const handleSelectGeminiOAuthType = (oauthType: 'code_assist' | 'google_one' | '
   }
   geminiOAuthType.value = oauthType
 }
-
-// Auto-fill related models when switching to whitelist mode or changing platform
-watch(
-  [modelRestrictionMode, () => form.platform],
-  ([newMode]) => {
-    if (newMode === 'whitelist') {
-      allowedModels.value = [...getModelsByPlatform(form.platform)]
-    }
-  }
-)
 
 watch(
   [antigravityModelRestrictionMode, () => form.platform],
@@ -6082,7 +6091,7 @@ const resetForm = () => {
   modelMappings.value = []
   openAICompactModelMappings.value = []
   modelRestrictionMode.value = 'whitelist'
-  allowedModels.value = [...claudeModels] // Default fill related models
+  explicitWhitelist.value = null
 
   antigravityModelRestrictionMode.value = 'mapping'
   antigravityWhitelistModels.value = []
@@ -6470,9 +6479,7 @@ const handleSubmit = async () => {
     }
 
     // Model mapping
-    const modelMapping = buildModelMappingObject(
-      modelRestrictionMode.value, allowedModels.value, modelMappings.value
-    )
+    const modelMapping = buildModelRestrictionMapping()
     if (modelMapping) {
       credentials.model_mapping = modelMapping
     }
@@ -6656,7 +6663,7 @@ const handleSubmit = async () => {
 
   // Add model mapping if configured（OpenAI 开启自动透传时不应用）
   if (!isOpenAIModelRestrictionDisabled.value) {
-    const modelMapping = buildModelMappingObject(modelRestrictionMode.value, allowedModels.value, modelMappings.value)
+    const modelMapping = buildModelRestrictionMapping()
     if (modelMapping) {
       credentials.model_mapping = modelMapping
     }
@@ -6828,7 +6835,7 @@ const createAccountAndFinish = async (
     if (!credentials.base_url) {
       credentials.base_url = apiKeyBaseUrl.value.trim() || 'https://api.x.ai/v1'
     }
-    const modelMapping = buildModelMappingObject(modelRestrictionMode.value, allowedModels.value, modelMappings.value)
+    const modelMapping = buildModelRestrictionMapping()
     if (modelMapping) {
       credentials.model_mapping = modelMapping
     } else {
@@ -6895,7 +6902,7 @@ const handleGrokValidateRT = async (refreshTokenInput: string) => {
         const extra = grokOAuth.buildExtraInfo(tokenInfo)
         const accountName = refreshTokens.length > 1 ? `${form.name || tokenInfo.email || 'Grok OAuth Account'} #${i + 1}` : (form.name || tokenInfo.email || 'Grok OAuth Account')
 
-        const modelMapping = buildModelMappingObject(modelRestrictionMode.value, allowedModels.value, modelMappings.value)
+        const modelMapping = buildModelRestrictionMapping()
         if (modelMapping) {
           credentials.model_mapping = modelMapping
         }
@@ -6962,7 +6969,7 @@ const handleGrokImportSSO = async (ssoInput: string) => {
 
   const credentials: Record<string, unknown> = {}
   applyGrokOAuthUpstreamConfig(credentials)
-  const modelMapping = buildModelMappingObject(modelRestrictionMode.value, allowedModels.value, modelMappings.value)
+  const modelMapping = buildModelRestrictionMapping()
   if (modelMapping) {
     credentials.model_mapping = modelMapping
   }
@@ -7068,11 +7075,7 @@ const handleGrokAuthorizePassword = async (emailPasswordInput: string) => {
             ? `${form.name || tokenInfo.email || 'Grok OAuth Account'} #${i + 1}`
             : form.name || tokenInfo.email || 'Grok OAuth Account'
 
-        const modelMapping = buildModelMappingObject(
-          modelRestrictionMode.value,
-          allowedModels.value,
-          modelMappings.value
-        )
+        const modelMapping = buildModelRestrictionMapping()
         if (modelMapping) {
           credentials.model_mapping = modelMapping
         }
@@ -7161,7 +7164,7 @@ const handleOpenAIExchange = async (authCode: string) => {
 
     // Add model mapping for OpenAI OAuth accounts（透传模式下不应用）
     if (shouldCreateOpenAI && !isOpenAIModelRestrictionDisabled.value) {
-      const modelMapping = buildModelMappingObject(modelRestrictionMode.value, allowedModels.value, modelMappings.value)
+      const modelMapping = buildModelRestrictionMapping()
       if (modelMapping) {
         credentials.model_mapping = modelMapping
       }
@@ -7215,7 +7218,7 @@ const OPENAI_MOBILE_RT_CLIENT_ID = 'app_LlGpXReQgckcGGUo2JrYvtJK'
 const buildOpenAICodexImportCredentialExtras = (): Record<string, unknown> | null => {
   const credentials: Record<string, unknown> = {}
   if (!isOpenAIModelRestrictionDisabled.value) {
-    const modelMapping = buildModelMappingObject(modelRestrictionMode.value, allowedModels.value, modelMappings.value)
+    const modelMapping = buildModelRestrictionMapping()
     if (modelMapping) {
       credentials.model_mapping = modelMapping
     }
@@ -7443,7 +7446,7 @@ const handleOpenAIBatchRT = async (refreshTokenInput: string, clientId?: string)
 
         // Add model mapping for OpenAI OAuth accounts（透传模式下不应用）
         if (shouldCreateOpenAI && !isOpenAIModelRestrictionDisabled.value) {
-          const modelMapping = buildModelMappingObject(modelRestrictionMode.value, allowedModels.value, modelMappings.value)
+          const modelMapping = buildModelRestrictionMapping()
           if (modelMapping) {
             credentials.model_mapping = modelMapping
           }
