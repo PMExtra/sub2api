@@ -541,7 +541,19 @@ func (r *opsRepository) CreateAlertEvent(ctx context.Context, event *service.Ops
 		return nil, err
 	}
 
-	q := `
+	// Claim the completed window atomically with its discovery event. This
+	// survives event retention and prevents two evaluators firing the same batch.
+	var claim, from string
+	_, discovery := event.Dimensions["quality_through"]
+	if discovery {
+		claim = `WITH claimed AS (
+ UPDATE ops_alert_rules SET last_triggered_at=$9
+ WHERE id=$1 AND last_triggered_at IS NOT DISTINCT FROM $12::timestamptz
+ RETURNING id
+)`
+		from = " FROM claimed"
+	}
+	q := claim + `
 INSERT INTO ops_alert_events (
   rule_id,
   severity,
@@ -555,9 +567,7 @@ INSERT INTO ops_alert_events (
   resolved_at,
   email_sent,
   created_at
-) VALUES (
-  $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NOW()
-)
+) SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NOW()` + from + `
 RETURNING
   id,
   COALESCE(rule_id, 0),
@@ -573,9 +583,7 @@ RETURNING
   email_sent,
   created_at`
 
-	row := r.db.QueryRowContext(
-		ctx,
-		q,
+	args := []any{
 		opsNullInt64(&event.RuleID),
 		opsNullString(event.Severity),
 		opsNullString(event.Status),
@@ -587,8 +595,11 @@ RETURNING
 		event.FiredAt,
 		opsNullTime(event.ResolvedAt),
 		event.EmailSent,
-	)
-	return scanOpsAlertEvent(row)
+	}
+	if discovery {
+		args = append(args, opsNullTime(event.QualityPreviousTrigger))
+	}
+	return scanOpsAlertEvent(r.db.QueryRowContext(ctx, q, args...))
 }
 
 func (r *opsRepository) UpdateAlertEventStatus(ctx context.Context, eventID int64, status string, resolvedAt *time.Time) error {

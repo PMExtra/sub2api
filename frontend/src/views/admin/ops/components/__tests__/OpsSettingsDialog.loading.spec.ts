@@ -57,6 +57,9 @@ describe('ops settings load guard', () => {
     await wrapper.get('button.btn-primary').trigger('click')
     await flushPromises()
     expect(opsAPI.updateMetricThresholds).toHaveBeenCalledWith(expect.objectContaining({ sla_percent_min: 98 }))
+    expect(opsAPI.updateAdvancedSettings).toHaveBeenCalledWith(expect.objectContaining({
+      passive_quality_enabled: false, passive_quality_cooldown_minutes: 30, quality_method: 'top_p_audio'
+    }))
     expect(wrapper.emitted('saved')).toHaveLength(1)
   })
   it('does not save default thresholds after a failed initial load', async () => {

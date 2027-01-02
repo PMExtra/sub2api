@@ -28,21 +28,12 @@
         <div class="mb-3 text-sm font-medium text-gray-700 dark:text-gray-300">
           {{ t('admin.scheduledTests.addPlan') }}
         </div>
-        <label v-if="qualityEnabled" class="mb-3 flex items-center gap-2 text-sm">
-          <Toggle v-model="newPlan.quality_check" />
-          {{ t('admin.quality.title') }}
-        </label>
-        <p v-if="newPlan.quality_check" class="mb-3 text-xs text-gray-500 dark:text-gray-400">
-          {{ t('admin.quality.help') }}
-        </p>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">
               {{ t('admin.scheduledTests.model') }}
             </label>
-            <div v-if="newPlan.quality_check" class="py-2 text-sm">gpt-6.3-astra</div>
             <Select
-              v-else
               v-model="newPlan.model_id"
               :options="modelOptions"
               :placeholder="t('admin.scheduledTests.model')"
@@ -106,11 +97,7 @@
             </label>
           </div>
           <div class="flex items-end">
-            <label v-if="newPlan.quality_check" class="flex items-center gap-2 text-sm">
-              <Toggle v-model="newPlan.pause_on_degradation" />
-              {{ t('admin.quality.pause') }}
-            </label>
-            <div v-else>
+            <div>
               <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
                 <Toggle v-model="newPlan.auto_recover" />
                 {{ t('admin.scheduledTests.autoRecover') }}
@@ -130,7 +117,7 @@
           </button>
           <button
             @click="handleCreate"
-            :disabled="(!newPlan.quality_check && !newPlan.model_id) || !newPlan.cron_expression || creating"
+            :disabled="!newPlan.model_id || !newPlan.cron_expression || creating"
             class="flex items-center gap-1.5 rounded-lg bg-primary-500 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Icon v-if="creating" name="refresh" size="sm" class="animate-spin" :stroke-width="2" />
@@ -172,8 +159,7 @@
               <!-- Model -->
               <div class="min-w-0">
                 <div class="text-sm font-medium text-gray-900 dark:text-gray-100">
-                  <span v-if="plan.quality_check">{{ t('admin.quality.title') }} · </span>{{ plan.model_id }}
-                  <div v-if="plan.pause_on_degradation" class="text-xs text-amber-600">{{ t('admin.quality.pause') }}</div>
+                  {{ plan.model_id }}
                 </div>
                 <div class="mt-0.5 font-mono text-xs text-gray-500 dark:text-gray-400">
                   {{ plan.cron_expression }}
@@ -257,9 +243,7 @@
                 <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">
                   {{ t('admin.scheduledTests.model') }}
                 </label>
-                <div v-if="editForm.quality_check" class="py-2 text-sm">gpt-6.3-astra</div>
                 <Select
-                  v-else
                   v-model="editForm.model_id"
                   :options="modelOptions"
                   :placeholder="t('admin.scheduledTests.model')"
@@ -323,11 +307,7 @@
                 </label>
               </div>
               <div class="flex items-end">
-                <label v-if="editForm.quality_check" class="flex items-center gap-2 text-sm">
-                  <Toggle v-model="editForm.pause_on_degradation" />
-                  {{ t('admin.quality.pause') }}
-                </label>
-                <div v-else>
+                <div>
                   <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
                     <Toggle v-model="editForm.auto_recover" />
                     {{ t('admin.scheduledTests.autoRecover') }}
@@ -347,7 +327,7 @@
               </button>
               <button
                 @click="handleEdit"
-                :disabled="(!editForm.quality_check && !editForm.model_id) || !editForm.cron_expression || updating"
+                :disabled="!editForm.model_id || !editForm.cron_expression || updating"
                 class="flex items-center gap-1.5 rounded-lg bg-primary-500 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Icon v-if="updating" name="refresh" size="sm" class="animate-spin" :stroke-width="2" />
@@ -392,15 +372,15 @@
                     <span
                       :class="[
                         'inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium',
-                        result.status === 'success' || result.status === 'healthy'
+                        result.status === 'success'
                           ? 'bg-green-100 text-green-700 dark:bg-green-500/20 dark:text-green-400'
-                          : result.status === 'running' || result.status === 'inconclusive'
+                          : result.status === 'running'
                             ? 'bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-400'
                             : 'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-400'
                       ]"
                     >
                       {{
-                        plan.quality_check ? t('admin.quality.' + result.status) : result.status === 'success'
+                        result.status === 'success'
                           ? t('admin.scheduledTests.success')
                           : result.status === 'running'
                             ? t('admin.scheduledTests.running')
@@ -441,7 +421,7 @@
                     class="mt-1 max-h-32 overflow-auto whitespace-pre-wrap rounded bg-red-50 p-2 text-xs text-red-700 dark:bg-red-900/20 dark:text-red-300"
                   >{{ result.error_message }}</pre>
                 </div>
-                <div v-if="result.response_text" class="mt-2">
+                <div v-else-if="result.response_text" class="mt-2">
                   <div
                     class="cursor-pointer text-xs font-medium text-gray-600 dark:text-gray-400"
                     @click="toggleResultDetail(result.id)"
@@ -504,7 +484,6 @@ const props = defineProps<{
   show: boolean
   accountId: number | null
   modelOptions: SelectOption[]
-  qualityEnabled?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -532,8 +511,6 @@ const deletingPlan = ref<ScheduledTestPlan | null>(null)
 const editingPlanId = ref<number | null>(null)
 const updating = ref(false)
 const editForm = reactive({
-  quality_check: false,
-  pause_on_degradation: false,
   model_id: '' as string,
   cron_expression: '' as string,
   max_results: '100' as string,
@@ -542,8 +519,6 @@ const editForm = reactive({
 })
 
 const newPlan = reactive({
-  quality_check: false,
-  pause_on_degradation: false,
   model_id: '' as string,
   cron_expression: '' as string,
   max_results: '100' as string,
@@ -552,8 +527,6 @@ const newPlan = reactive({
 })
 
 const resetNewPlan = () => {
-  newPlan.quality_check = false
-  newPlan.pause_on_degradation = false
   newPlan.model_id = ''
   newPlan.cron_expression = ''
   newPlan.max_results = '100'
@@ -568,8 +541,6 @@ watch(
     if (visible && props.accountId) {
       await loadPlans()
     } else {
-      resetNewPlan()
-      editingPlanId.value = null
       plans.value = []
       results.value = []
       expandedPlanId.value = null
@@ -593,19 +564,17 @@ const loadPlans = async () => {
 }
 
 const handleCreate = async () => {
-  if (!props.accountId || (!newPlan.quality_check && !newPlan.model_id) || !newPlan.cron_expression) return
+  if (!props.accountId || !newPlan.model_id || !newPlan.cron_expression) return
   creating.value = true
   try {
     const maxResults = Number(newPlan.max_results) || 100
     await adminAPI.scheduledTests.create({
       account_id: props.accountId,
-      quality_check: newPlan.quality_check,
-      model_id: newPlan.quality_check ? 'gpt-6.3-astra' : newPlan.model_id,
+      model_id: newPlan.model_id,
       cron_expression: newPlan.cron_expression,
       enabled: newPlan.enabled,
       max_results: maxResults,
-      pause_on_degradation: newPlan.quality_check && newPlan.pause_on_degradation,
-      auto_recover: !newPlan.quality_check && newPlan.auto_recover
+      auto_recover: newPlan.auto_recover
     })
     appStore.showSuccess(t('admin.scheduledTests.createSuccess'))
     showAddForm.value = false
@@ -633,8 +602,6 @@ const handleToggleEnabled = async (plan: ScheduledTestPlan, enabled: boolean) =>
 
 const startEdit = (plan: ScheduledTestPlan) => {
   editingPlanId.value = plan.id
-  editForm.quality_check = !!plan.quality_check
-  editForm.pause_on_degradation = !!plan.pause_on_degradation
   editForm.model_id = plan.model_id
   editForm.cron_expression = plan.cron_expression
   editForm.max_results = String(plan.max_results)
@@ -647,7 +614,7 @@ const cancelEdit = () => {
 }
 
 const handleEdit = async () => {
-  if (!editingPlanId.value || (!editForm.quality_check && !editForm.model_id) || !editForm.cron_expression) return
+  if (!editingPlanId.value || !editForm.model_id || !editForm.cron_expression) return
   updating.value = true
   try {
     const updated = await adminAPI.scheduledTests.update(editingPlanId.value, {
@@ -655,8 +622,7 @@ const handleEdit = async () => {
       cron_expression: editForm.cron_expression,
       max_results: Number(editForm.max_results) || 100,
       enabled: editForm.enabled,
-      pause_on_degradation: editForm.quality_check && editForm.pause_on_degradation,
-      auto_recover: !editForm.quality_check && editForm.auto_recover
+      auto_recover: editForm.auto_recover
     })
     const index = plans.value.findIndex((p) => p.id === editingPlanId.value)
     if (index !== -1) {

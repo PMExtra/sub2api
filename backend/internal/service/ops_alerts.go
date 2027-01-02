@@ -152,7 +152,7 @@ func (s *OpsService) CreateAlertSilence(ctx context.Context, input *OpsAlertSile
 	}
 	// The evaluator looks a silence up by the scope of its rule.
 	silence := *input
-	silence.Platform, silence.GroupID, silence.Region = parseOpsAlertRuleScope(rules[index].Filters)
+	silence.Platform, silence.GroupID, silence.Region = opsRuleScope(rules[index])
 	if utf8.RuneCountInString(silence.Platform) > 64 || silence.Region != nil && utf8.RuneCountInString(*silence.Region) > 64 {
 		return nil, infraerrors.BadRequest("OPS_ALERT_RULE_SCOPE_TOO_LONG", "the platform and region of the alert rule can have at most 64 characters")
 	}

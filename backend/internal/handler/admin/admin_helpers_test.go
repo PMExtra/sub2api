@@ -221,6 +221,26 @@ func TestParseOpsQueryMode(t *testing.T) {
 	require.Equal(t, service.OpsQueryMode(""), parseOpsQueryMode(nil))
 }
 
+func TestQualityAlertRuleValidation(t *testing.T) {
+	raw := map[string]json.RawMessage{
+		"name": json.RawMessage(`"Quality"`), "operator": json.RawMessage(`">"`), "threshold": json.RawMessage(`0`),
+		"metric_type": json.RawMessage(`"openai_quality_new_degraded"`),
+	}
+	v, err := validateOpsAlertRulePayload(raw)
+	require.NoError(t, err)
+	require.Equal(t, 1, v.SustainedMinutes)
+	raw["sustained_minutes"] = json.RawMessage(`2`)
+	_, err = validateOpsAlertRulePayload(raw)
+	require.Error(t, err)
+	raw["metric_type"] = json.RawMessage(`"openai_quality_degraded_ratio"`)
+	raw["threshold"] = json.RawMessage(`100`)
+	_, err = validateOpsAlertRulePayload(raw)
+	require.NoError(t, err)
+	raw["threshold"] = json.RawMessage(`101`)
+	_, err = validateOpsAlertRulePayload(raw)
+	require.Error(t, err)
+}
+
 func TestOpsAlertRuleValidation(t *testing.T) {
 	raw := map[string]json.RawMessage{
 		"name":        json.RawMessage(`"High error rate"`),

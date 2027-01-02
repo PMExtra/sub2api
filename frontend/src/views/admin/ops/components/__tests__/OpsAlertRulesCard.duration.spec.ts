@@ -27,6 +27,20 @@ async function openRule() {
 }
 describe('alert rule integer durations', () => {
   beforeEach(() => { vi.clearAllMocks() })
+  it.each([
+    ['openai_quality_new_degraded', 0],
+    ['openai_quality_degraded_ratio', 5]
+  ])('creates %s with a usable threshold', async (metric, threshold) => {
+    const wrapper = await openRule()
+    wrapper.getComponent({ name: 'Select' }).vm.$emit('update:modelValue', metric)
+    await flushPromises()
+    await wrapper.findAll('button').find(b => b.text() === 'common.save')!.trigger('click')
+    await flushPromises()
+    expect(createAlertRule).toHaveBeenCalledWith(expect.objectContaining({
+      metric_type: metric, operator: '>', threshold, notify_email: true,
+      ...(threshold === 0 ? { sustained_minutes: 1, window_minutes: 5, cooldown_minutes: 0 } : {})
+    }))
+  })
   it.each(['1.5', '0.5'])('rejects fractional duration %s before submitting', async value => {
     const wrapper = await openRule()
     const input = wrapper.find(value === '1.5' ? 'input[min="1"][max="1440"]' : 'input[min="0"][max="1440"]')

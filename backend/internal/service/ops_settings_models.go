@@ -97,12 +97,15 @@ type OpsAlertRuntimeSettings struct {
 
 // OpsAdvancedSettings stores advanced ops configuration (data retention, aggregation).
 type OpsAdvancedSettings struct {
-	DataRetention               OpsDataRetentionSettings               `json:"data_retention"`
-	Aggregation                 OpsAggregationSettings                 `json:"aggregation"`
-	OpenAIAccountQuotaAutoPause OpsOpenAIAccountQuotaAutoPauseSettings `json:"openai_account_quota_auto_pause"`
-	IgnoreCountTokensErrors     bool                                   `json:"ignore_count_tokens_errors"`
-	IgnoreContextCanceled       bool                                   `json:"ignore_context_canceled"`
-	IgnoreNoAvailableAccounts   bool                                   `json:"ignore_no_available_accounts"`
+	QualityMethod                 string                                 `json:"quality_method"`
+	PassiveQualityEnabled         bool                                   `json:"passive_quality_enabled"`
+	PassiveQualityCooldownMinutes int                                    `json:"passive_quality_cooldown_minutes"`
+	DataRetention                 OpsDataRetentionSettings               `json:"data_retention"`
+	Aggregation                   OpsAggregationSettings                 `json:"aggregation"`
+	OpenAIAccountQuotaAutoPause   OpsOpenAIAccountQuotaAutoPauseSettings `json:"openai_account_quota_auto_pause"`
+	IgnoreCountTokensErrors       bool                                   `json:"ignore_count_tokens_errors"`
+	IgnoreContextCanceled         bool                                   `json:"ignore_context_canceled"`
+	IgnoreNoAvailableAccounts     bool                                   `json:"ignore_no_available_accounts"`
 	// Deprecated compatibility field. It is always normalized to true.
 	IgnoreInvalidApiKeyErrors       bool `json:"ignore_invalid_api_key_errors"`
 	IgnoreInsufficientBalanceErrors bool `json:"ignore_insufficient_balance_errors"`

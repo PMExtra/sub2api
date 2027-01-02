@@ -1,5 +1,29 @@
 export default {
     ops: {
+      quality: {
+        title: 'OpenAI 降智检测',
+        method: '检测方式',
+        audio: 'top_p 初检 + 音频复核 · 1–2 次请求',
+        single: '单次数字指纹 · 1 次请求',
+        triple: '三次数字指纹 · 3 次请求',
+        methodHint: '适用于手动、批量和被动复检。指纹检测固定请求 gpt-6.1-sol，单次仅看首位候选，三次需置信度达到 90%。首位为 gpt-5.6-luna 时判为疑似降智。',
+        passive: '被动检测',
+        passiveHint: '观察成功请求的 Safety Buffering 和 top_p，异常时后台复检并消耗上游额度。被动复检只记录和告警，不更改调度或分组。',
+        cooldown: '同账号被动复检冷却时间（1–1440 分钟）',
+        new: '新发现降智',
+        newHint: '窗口内首次或恢复后再次疑似降智的账号数。按账号去重，已通知的批次不会重复提醒。',
+        ratio: '降智账号比例 (%)',
+        ratioHint: '疑似降智数 ÷ 已判定账号数。取每个主账号最近一次明确结论，失败和证据不足不覆盖已有结论。',
+        unknown: '尚无明确结论',
+        coverage: '已判定 {known} / {total} 个账号',
+        trend: '检测历史',
+        summary: '新发现 {count} 次 · 被动复检 {passive} 次',
+        empty: '所选时间内暂无检测记录',
+        error: '降智检测数据加载失败',
+        manual: '手动检测',
+        scheduled: '定时检测',
+        match: '指纹匹配'
+      },
       title: '运维监控',
       description: '运维监控与排障',
       // Dashboard

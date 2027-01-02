@@ -2,8 +2,7 @@ export default {
     quality: {
       title: 'Degradation check',
       scope: 'OpenAI OAuth and Setup Token parent accounts only. Manual checks leave scheduling unchanged.',
-      help: 'Sends gpt-6.3-astra directly without model mapping. A top_p of 1 is healthy. A value of 0.98 triggers an audio check. Only an explicit unsupported audio error or a NONE reply suggests degradation. This heuristic uses 1–2 upstream requests.',
-      pause: 'Pause scheduling for 30 minutes on suspected degradation',
+      help: 'Bypasses model mapping and uses the check method configured in Ops. Each check consumes 1–3 upstream requests. Results are heuristic.',
       start: 'Run check',
       progress: 'Completed {done} / {total}',
       returned: 'Returned model',

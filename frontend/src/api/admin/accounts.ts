@@ -1154,7 +1154,7 @@ export async function refreshOpenCodeGoUsage(id: number): Promise<OpenCodeGoUsag
 
 export async function checkQuality(id: number, signal?: AbortSignal): Promise<QualityReport> {
   const { data } = await apiClient.post<QualityReport>(
-    `/admin/accounts/${id}/quality-check`, {}, { timeout: 55000, signal }
+    `/admin/accounts/${id}/quality-check`, {}, { timeout: 150000, signal }
   )
   return data
 }

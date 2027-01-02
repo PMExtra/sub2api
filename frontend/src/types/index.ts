@@ -2553,6 +2553,13 @@ export interface TotpLogin2FARequest {
 // ==================== Scheduled Test Types ====================
 
 export interface QualityReport {
+  method?: 'top_p_audio' | 'fingerprint' | 'fingerprint_3'
+  source?: 'manual' | 'passive'
+  signal?: string
+  observed_model?: string
+  fingerprint?: string
+  probability?: number
+  bank?: string
   status: 'healthy' | 'degraded' | 'inconclusive' | 'failed'
   model: string
   returned_model?: string
@@ -2564,8 +2571,6 @@ export interface QualityReport {
 }
 
 export interface ScheduledTestPlan {
-  quality_check?: boolean
-  pause_on_degradation?: boolean
   id: number
   account_id: number
   model_id: string
@@ -2592,8 +2597,6 @@ export interface ScheduledTestResult {
 }
 
 export interface CreateScheduledTestPlanRequest {
-  quality_check?: boolean
-  pause_on_degradation?: boolean
   account_id: number
   model_id: string
   cron_expression: string
@@ -2603,7 +2606,6 @@ export interface CreateScheduledTestPlanRequest {
 }
 
 export interface UpdateScheduledTestPlanRequest {
-  pause_on_degradation?: boolean
   model_id?: string
   cron_expression?: string
   enabled?: boolean

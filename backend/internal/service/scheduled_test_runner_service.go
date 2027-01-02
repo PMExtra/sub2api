@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"sync"
 	"time"
 
@@ -141,54 +140,32 @@ func (s *ScheduledTestRunnerService) runDuePlans() {
 	sem := make(chan struct{}, scheduledTestDefaultMaxWorkers)
 	var wg sync.WaitGroup
 
-	// Share only within this scan, even when the worker limit would otherwise
-	// start the same account's next plan after the first probe has finished.
-	var groups [][]*ScheduledTestPlan
-	qualityGroup := make(map[int64]int)
 	for _, plan := range plans {
-		if plan.QualityCheck {
-			if i, ok := qualityGroup[plan.AccountID]; ok {
-				groups[i] = append(groups[i], plan)
-				continue
-			}
-			qualityGroup[plan.AccountID] = len(groups)
-		}
-		groups = append(groups, []*ScheduledTestPlan{plan})
-	}
-
-	for _, group := range groups {
 		sem <- struct{}{}
 		wg.Add(1)
-		go func() {
+		go func(p *ScheduledTestPlan) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			plan := group[0]
-			if plan.QualityCheck {
-				results := s.runQualityPlans(ctx, group)
-				for i, p := range group {
-					s.finishPlan(ctx, p, &results[i])
-				}
-				return
-			}
-			result, err := s.accountTestSvc.RunTestBackground(ctx, plan.AccountID, plan.ModelID)
-			if err != nil {
-				logger.LegacyPrintf("service.scheduled_test_runner", "[ScheduledTestRunner] plan=%d RunTestBackground error: %v", plan.ID, err)
-				return
-			}
-			s.finishPlan(ctx, plan, result)
-		}()
+			s.runOnePlan(ctx, p)
+		}(plan)
 	}
 
 	wg.Wait()
 }
 
-func (s *ScheduledTestRunnerService) finishPlan(ctx context.Context, plan *ScheduledTestPlan, result *ScheduledTestResult) {
+func (s *ScheduledTestRunnerService) runOnePlan(ctx context.Context, plan *ScheduledTestPlan) {
+	result, err := s.accountTestSvc.RunTestBackground(ctx, plan.AccountID, plan.ModelID)
+	if err != nil {
+		logger.LegacyPrintf("service.scheduled_test_runner", "[ScheduledTestRunner] plan=%d RunTestBackground error: %v", plan.ID, err)
+		return
+	}
+
 	if err := s.scheduledSvc.SaveResult(ctx, plan.ID, plan.MaxResults, result); err != nil {
 		logger.LegacyPrintf("service.scheduled_test_runner", "[ScheduledTestRunner] plan=%d SaveResult error: %v", plan.ID, err)
 	}
 
 	// Auto-recover account if test succeeded and auto_recover is enabled.
-	if !plan.QualityCheck && result.Status == "success" && plan.AutoRecover {
+	if result.Status == "success" && plan.AutoRecover {
 		s.tryRecoverAccount(ctx, plan.AccountID, plan.ID)
 	}
 
@@ -201,42 +178,6 @@ func (s *ScheduledTestRunnerService) finishPlan(ctx context.Context, plan *Sched
 	if err := s.planRepo.UpdateAfterRun(ctx, plan.ID, time.Now(), nextRun); err != nil {
 		logger.LegacyPrintf("service.scheduled_test_runner", "[ScheduledTestRunner] plan=%d UpdateAfterRun error: %v", plan.ID, err)
 	}
-}
-
-func (s *ScheduledTestRunnerService) runQualityPlans(ctx context.Context, plans []*ScheduledTestPlan) []ScheduledTestResult {
-	start := time.Now()
-	accountID := plans[0].AccountID
-	report, err := s.accountTestSvc.CheckOpenAIQuality(ctx, accountID)
-	sample := ScheduledTestResult{StartedAt: start, FinishedAt: time.Now(), LatencyMs: time.Since(start).Milliseconds()}
-	if err != nil {
-		sample.Status = "failed"
-		sample.ErrorMessage = err.Error()
-	} else {
-		sample.Status = report.Status
-		data, _ := json.Marshal(report)
-		sample.ResponseText = string(data)
-	}
-
-	// SaveResult assigns a plan ID. Each plan needs its own copy and retains
-	// its own opt-in, even if the first plan is observation-only.
-	results := make([]ScheduledTestResult, len(plans))
-	paused := false
-	for i, plan := range plans {
-		results[i] = sample
-		if paused || sample.Status != "degraded" || !plan.PauseOnDegradation {
-			continue
-		}
-		// A plan can be paused, deleted or changed while the two requests run.
-		current, err := s.planRepo.GetByID(ctx, plan.ID)
-		if err == nil && current.Enabled && current.QualityCheck && current.PauseOnDegradation && current.AccountID == accountID {
-			err = s.accountTestSvc.accountRepo.SetTempUnschedulable(ctx, accountID, time.Now().Add(30*time.Minute), "OpenAI quality check: top_p=0.98 and audio="+report.Audio)
-			paused = err == nil
-		}
-		if err != nil {
-			results[i].ErrorMessage = "Failed to apply quality cooldown: " + err.Error()
-		}
-	}
-	return results
 }
 
 // tryRecoverAccount attempts to recover an account from recoverable runtime state.

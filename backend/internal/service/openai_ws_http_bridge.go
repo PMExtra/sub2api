@@ -630,6 +630,7 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 			}
 			return nil, fmt.Errorf("upstream http bridge request failed: %s", safeErr)
 		}
+		s.observeQualityResponse(c, upstreamReq, resp, account, body)
 		if resp.StatusCode < 400 {
 			break
 		}

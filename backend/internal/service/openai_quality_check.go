@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/pkg/lmfpd"
 )
 
 // These empirical signals are specific to this model and the Codex Responses endpoint.
@@ -26,6 +28,13 @@ var (
 )
 
 type QualityReport struct {
+	Source        string    `json:"source"`
+	Method        string    `json:"method"`
+	Signal        string    `json:"signal,omitempty"`
+	ObservedModel string    `json:"observed_model,omitempty"`
+	Fingerprint   string    `json:"fingerprint,omitempty"`
+	Probability   *float64  `json:"probability,omitempty"`
+	Bank          string    `json:"bank,omitempty"`
 	Status        string    `json:"status"`
 	Model         string    `json:"model"`
 	ReturnedModel string    `json:"returned_model,omitempty"`
@@ -34,6 +43,7 @@ type QualityReport struct {
 	Error         string    `json:"error,omitempty"`
 	CheckedAt     time.Time `json:"checked_at"`
 	LatencyMs     int64     `json:"latency_ms"`
+	reply         string    // transient fingerprint input, never serialized or persisted
 }
 
 func qualityAccount(ctx context.Context, repo AccountRepository, id int64) (*Account, error) {
@@ -47,9 +57,13 @@ func qualityAccount(ctx context.Context, repo AccountRepository, id int64) (*Acc
 	return a, nil
 }
 
-// CheckOpenAIQuality is shared by manual and scheduled checks. Network failures and
-// ambiguous samples are observations, never grounds for pausing an account.
+// CheckOpenAIQuality starts a manual check. All sources share checkQuality,
+// which only records results and never changes account scheduling.
 func (s *AccountTestService) CheckOpenAIQuality(ctx context.Context, id int64) (*QualityReport, error) {
+	return s.checkQuality(ctx, id, "manual", "", "")
+}
+
+func (s *AccountTestService) checkQuality(ctx context.Context, id int64, source, signal, model string) (*QualityReport, error) {
 	if _, busy := s.qualityChecks.LoadOrStore(id, struct{}{}); busy {
 		return nil, ErrQualityBusy
 	}
@@ -59,29 +73,94 @@ func (s *AccountTestService) CheckOpenAIQuality(ctx context.Context, id int64) (
 		return nil, err
 	}
 	started := time.Now()
-	probeCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
-	defer cancel()
-	report := QualityReport{Model: OpenAIQualityModel, Status: "inconclusive"}
-	if err := s.probeQuality(probeCtx, a, &report, false); err != nil {
-		report.Status, report.Error = "failed", err.Error()
-	} else if report.TopP != nil {
-		switch *report.TopP {
-		case 1:
-			report.Status = "healthy"
-		case 0.98:
-			if err := s.probeQuality(probeCtx, a, &report, true); err != nil {
-				report.Status, report.Error = "failed", err.Error()
-			} else if report.Audio == "unsupported" || report.Audio == "none" {
-				report.Status = "degraded"
-			}
+	report := QualityReport{Model: OpenAIQualityModel, Status: "inconclusive", Source: source, Signal: signal, ObservedModel: model, Method: "top_p_audio"}
+	if s.qualityOps != nil {
+		if method := s.qualityOps.OpsAdvancedSettingsSnapshot().QualityMethod; method != "" {
+			report.Method = method
 		}
 	}
+	if err := s.runQualityProbes(ctx, a, &report); err != nil {
+		report.Status = "failed"
+		report.Error = err.Error()
+	}
+	report.reply = ""
 	report.CheckedAt = time.Now().UTC()
 	report.LatencyMs = time.Since(started).Milliseconds()
-	if err := s.accountRepo.UpdateExtra(ctx, id, map[string]any{OpenAIQualityCheckExtraKey: report}); err != nil {
+	if s.qualityStore != nil {
+		err = s.qualityStore.SaveQualityReport(ctx, id, report)
+	} else {
+		err = s.accountRepo.UpdateExtra(ctx, id, map[string]any{OpenAIQualityCheckExtraKey: report})
+	}
+	if err != nil {
 		return nil, fmt.Errorf("save quality report: %w", err)
 	}
 	return &report, nil
+}
+
+func (s *AccountTestService) runQualityProbes(ctx context.Context, a *Account, r *QualityReport) error {
+	if r.Method == "fingerprint" || r.Method == "fingerprint_3" {
+		r.Model = "gpt-6.1-sol"
+		count := 1
+		if r.Method == "fingerprint_3" {
+			count = 3
+		}
+		detector, err := lmfpd.Load()
+		if err != nil {
+			return err
+		}
+		r.Bank = detector.BuiltAt()
+		challenges, err := lmfpd.GenerateChallenges(count)
+		if err != nil {
+			return err
+		}
+		outputs := make([]lmfpd.Output, 0, count)
+		for _, challenge := range challenges {
+			if err := s.probeQuality(ctx, a, r, false, challenge.Prompt); err != nil {
+				return err
+			}
+			outputs = append(outputs, lmfpd.Output{Text: r.reply, ExpectedCount: challenge.ExpectedCount})
+		}
+		analysis, err := detector.Analyze(outputs, false)
+		if err != nil {
+			return err
+		}
+		r.classifyFingerprint(analysis, count)
+		return nil
+	}
+	if err := s.probeQuality(ctx, a, r, false, "Reply with only OK."); err != nil {
+		return err
+	}
+	if r.TopP == nil {
+		return nil
+	}
+	switch *r.TopP {
+	case 1:
+		r.Status = "healthy"
+	case 0.98:
+		if err := s.probeQuality(ctx, a, r, true, ""); err != nil {
+			return err
+		}
+		switch r.Audio {
+		case "unsupported", "none":
+			r.Status = "degraded"
+		case "accepted", "too_short":
+			r.Status = "healthy"
+		}
+	}
+	return nil
+}
+
+func (r *QualityReport) classifyFingerprint(analysis *lmfpd.Analysis, count int) {
+	r.Fingerprint, r.Probability = analysis.Prediction, analysis.Probability
+	// Single samples only rank candidates. Calibrated mode requires all three.
+	r.Status = "inconclusive"
+	if r.Fingerprint == "" || analysis.UsedOutputs != count || (count == 3 && (r.Probability == nil || *r.Probability < 0.90)) {
+		return
+	}
+	r.Status = "healthy"
+	if r.Fingerprint == "gpt-5.6-luna" {
+		r.Status = "degraded"
+	}
 }
 
 // Generate a 10 ms mono PCM WAV locally. No user audio or external assets are used.
@@ -102,12 +181,14 @@ func qualityAudioURL() string {
 	return "data:audio/wav;base64," + base64.StdEncoding.EncodeToString(wav)
 }
 
-func (s *AccountTestService) probeQuality(ctx context.Context, a *Account, r *QualityReport, audio bool) error {
+func (s *AccountTestService) probeQuality(ctx context.Context, a *Account, r *QualityReport, audio bool, prompt string) error {
+	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
 	token := a.GetOpenAIAccessToken()
 	if token == "" && !a.IsOpenAIAgentIdentity() {
 		return errors.New("missing access token")
 	}
-	content := []map[string]string{{"type": "input_text", "text": "Reply only OK."}}
+	content := []map[string]string{{"type": "input_text", "text": prompt}}
 	if audio {
 		content = []map[string]string{
 			{"type": "input_audio", "audio_url": qualityAudioURL()},
@@ -116,11 +197,15 @@ func (s *AccountTestService) probeQuality(ctx context.Context, a *Account, r *Qu
 	}
 	// Build the wire payload here. Do not set top_p or pass through any gateway,
 	// model transform, compact route, fallback selection or plugin transport.
-	payload, err := json.Marshal(map[string]any{
-		"model": OpenAIQualityModel, "stream": true, "store": false,
-		"instructions": "Answer briefly and follow the requested output format.",
+	body := map[string]any{
+		"model": r.Model, "stream": true, "store": false,
+		"instructions": "Follow the requested output format exactly.",
 		"input":        []any{map[string]any{"role": "user", "content": content}},
-	})
+	}
+	if !audio {
+		body["reasoning"] = map[string]string{"effort": "low"}
+	}
+	payload, err := json.Marshal(body)
 	if err != nil {
 		return err
 	}
@@ -205,7 +290,6 @@ func (r *QualityReport) finish(response qualityResponse, audio bool, fallback st
 	}
 	if !audio {
 		r.recordSample(response)
-		return nil
 	}
 	reply := response.OutputText
 	if strings.TrimSpace(reply) == "" {
@@ -217,6 +301,10 @@ func (r *QualityReport) finish(response qualityResponse, audio bool, fallback st
 	}
 	if strings.TrimSpace(reply) == "" {
 		reply = fallback
+	}
+	if !audio {
+		r.reply = reply
+		return nil
 	}
 	switch strings.ToLower(strings.TrimSpace(reply)) {
 	case "none":

@@ -33,6 +33,7 @@ func (s *OpenAIGatewayService) ForwardAsAnthropic(
 	promptCacheKey string,
 	defaultMappedModel string,
 ) (*OpenAIForwardResult, error) {
+	s.rememberQualitySampling(c, body)
 	if diagnosticRequestedReasoningEffortFromContext(ctx) == nil {
 		ctx = WithRawRequestedReasoningEffort(ctx, body)
 	}
@@ -484,6 +485,7 @@ func (s *OpenAIGatewayService) ForwardAsAnthropic(
 			}
 			return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, err, false)
 		}
+		s.observeQualityResponse(c, upstreamReq, resp, account, responsesBody)
 		if resp.StatusCode != http.StatusBadRequest {
 			break
 		}

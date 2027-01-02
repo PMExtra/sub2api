@@ -1,5 +1,29 @@
 export default {
     ops: {
+      quality: {
+        title: 'OpenAI degradation checks',
+        method: 'Check method',
+        audio: 'top_p with audio verification · 1–2 requests',
+        single: 'Single fingerprint · 1 request',
+        triple: 'Calibrated fingerprint · 3 requests',
+        methodHint: 'Applies to manual, batch and passive rechecks. Fingerprints probe gpt-6.1-sol. A top match of gpt-5.6-luna suggests degradation. Single checks use rank only. Three checks require 90% confidence.',
+        passive: 'Passive detection',
+        passiveHint: 'Observe Safety Buffering and top_p on successful requests. Background rechecks consume upstream quota and only generate reports and alerts. Scheduling and groups stay unchanged.',
+        cooldown: 'Passive recheck cooldown per account (1–1440 minutes)',
+        new: 'Newly degraded accounts',
+        newHint: 'Distinct accounts with a first detection or a recurrence after recovery within the window. Previously notified batches are excluded.',
+        ratio: 'Degraded account ratio (%)',
+        ratioHint: 'Suspected accounts divided by accounts with a conclusive result. Failed and inconclusive checks preserve the last known outcome for each parent account.',
+        unknown: 'No conclusive result',
+        coverage: '{known} of {total} accounts assessed',
+        trend: 'Check history',
+        summary: '{count} discoveries · {passive} passive rechecks',
+        empty: 'No checks during this period',
+        error: 'Could not load degradation checks',
+        manual: 'Manual check',
+        scheduled: 'Scheduled check',
+        match: 'Fingerprint'
+      },
       title: 'Ops Monitoring',
       description: 'Operational monitoring and troubleshooting',
       // Dashboard

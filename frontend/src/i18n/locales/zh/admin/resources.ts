@@ -2,8 +2,7 @@ export default {
     quality: {
       title: '降智检测',
       scope: '仅支持 OpenAI OAuth 和 Setup Token 主账号。手动检测不会改变调度状态。',
-      help: '绕过模型映射，直接请求 gpt-6.3-astra。top_p 为 1 时判为正常，为 0.98 时追加音频复核，仅在明确不支持音频或回复 NONE 时判为疑似降智。每次消耗 1 至 2 次上游请求，结果仅供参考。',
-      pause: '疑似降智时暂停调度 30 分钟',
+      help: '绕过模型映射，按运维监控设置执行 top_p 与音频检测或数字指纹检测。每次消耗 1 至 3 次上游请求，结果仅供参考。',
       start: '开始检测',
       progress: '已完成 {done} / {total}',
       returned: '返回模型',

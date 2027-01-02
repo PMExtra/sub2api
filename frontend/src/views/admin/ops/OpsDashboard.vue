@@ -84,6 +84,13 @@
         />
       </div>
 
+      <OpsQualityCard
+        v-if="opsEnabled && (!platform || platform === 'openai') && hasLoadedOnce"
+        :data="quality"
+        :failed="qualityFailed"
+        :time-range="timeRange"
+      />
+
       <!-- Row: Token Stats -->
       <div v-if="opsEnabled && showOpenAITokenStats && !(loading && !hasLoadedOnce)" class="grid grid-cols-1 gap-6">
         <OpsOpenAITokenStatsCard
@@ -149,6 +156,7 @@ import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import {
   opsAPI,
+  type QualityDashboard,
   type OpsDashboardOverview,
   type OpsErrorDistributionResponse,
   type OpsErrorTrendResponse,
@@ -168,6 +176,7 @@ import OpsLatencyChart from './components/OpsLatencyChart.vue'
 import OpsThroughputTrendChart from './components/OpsThroughputTrendChart.vue'
 import OpsSwitchRateTrendChart from './components/OpsSwitchRateTrendChart.vue'
 import OpsAlertEventsCard from './components/OpsAlertEventsCard.vue'
+import OpsQualityCard from './components/OpsQualityCard.vue'
 import OpsOpenAITokenStatsCard from './components/OpsOpenAITokenStatsCard.vue'
 import OpsSystemLogTable from './components/OpsSystemLogTable.vue'
 import OpsRequestDetailsModal, { type OpsRequestDetailsPreset } from './components/OpsRequestDetailsModal.vue'
@@ -709,9 +718,27 @@ async function refreshErrorDistributionWithCancel(fetchSeq: number, signal: Abor
   }
 }
 
+const quality = ref<QualityDashboard | null>(null)
+const qualityFailed = ref(false)
+
+async function refreshQuality(fetchSeq: number, signal: AbortSignal) {
+  if (platform.value && platform.value !== 'openai') return
+  try {
+    const result = await opsAPI.getQualityDashboard(buildApiParams(), { signal })
+    if (signal.aborted || fetchSeq !== dashboardFetchSeq) return
+    quality.value = result
+    qualityFailed.value = false
+  } catch {
+    if (signal.aborted || fetchSeq !== dashboardFetchSeq) return
+    quality.value = null
+    qualityFailed.value = true
+  }
+}
+
 async function refreshDeferredPanels(fetchSeq: number, signal: AbortSignal) {
   if (!opsEnabled.value) return
   await Promise.all([
+    refreshQuality(fetchSeq, signal),
     refreshLatencyHistogramWithCancel(fetchSeq, signal),
     refreshErrorDistributionWithCancel(fetchSeq, signal)
   ])

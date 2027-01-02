@@ -23,7 +23,14 @@
             <span>{{ formatDateTime(row.report.checked_at) }}</span>
             <span>{{ row.report.latency_ms }} ms</span>
             <span v-if="row.report.returned_model" class="break-all">{{ t('admin.quality.returned') }} {{ row.report.returned_model }}</span>
-            <span>top_p {{ row.report.top_p ?? '—' }}</span>
+            <span>{{ row.report.model }}</span>
+            <span v-if="row.report.source">{{ t('admin.ops.quality.' + row.report.source) }}</span>
+            <span v-if="row.report.signal">{{ row.report.observed_model }} · {{ row.report.signal }}</span>
+            <span v-if="row.report.fingerprint">
+              {{ t('admin.ops.quality.match') }} {{ row.report.fingerprint }}
+              {{ row.report.probability != null ? (row.report.probability * 100).toFixed(1) + '%' : '' }}
+            </span>
+            <span v-if="row.report.method === 'top_p_audio' || !row.report.method">top_p {{ row.report.top_p ?? '—' }}</span>
             <span v-if="row.report.audio">{{ t('admin.quality.audio.' + row.report.audio) }}</span>
           </div>
           <p v-if="row.error || row.report?.error" class="break-words text-xs text-red-500">{{ row.error || row.report?.error }}</p>

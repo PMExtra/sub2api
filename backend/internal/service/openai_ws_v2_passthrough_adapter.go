@@ -420,6 +420,10 @@ func (l *openAIWSPassthroughTurnLifecycle) finishTerminalWrite(succeeded bool, o
 }
 
 type openAIWSPassthroughFirstOutputFrameConn struct {
+	qualityQueue      *passiveQualityQueue
+	qualityAccount    *Account
+	qualityMu         sync.Mutex
+	qualitySample     *passiveSample
 	inner             openaiwsv2.FrameConn
 	resolveDeadline   func(payload []byte) openAIWSPassthroughFirstOutputDeadline
 	activeReadTimeout time.Duration
@@ -488,6 +492,13 @@ func (c *openAIWSPassthroughFirstOutputFrameConn) ReadFrame(ctx context.Context)
 		select {
 		case result := <-readResultCh:
 			if result.err == nil {
+				if c.qualityQueue != nil {
+					c.qualityMu.Lock()
+					if c.qualitySample != nil {
+						c.qualitySample.observe(result.payload, gjson.GetBytes(result.payload, "type").String())
+					}
+					c.qualityMu.Unlock()
+				}
 				c.observeUpstreamActivity(result.msgType, result.payload)
 			}
 			return result.msgType, result.payload, result.err
@@ -524,6 +535,11 @@ func (c *openAIWSPassthroughFirstOutputFrameConn) WriteFrame(ctx context.Context
 	}
 	generation := uint64(0)
 	if msgType == coderws.MessageText && strings.TrimSpace(gjson.GetBytes(payload, "type").String()) == "response.create" {
+		if c.qualityQueue != nil {
+			c.qualityMu.Lock()
+			c.qualitySample = c.qualityQueue.fromBody(c.qualityAccount, payload, false, true)
+			c.qualityMu.Unlock()
+		}
 		generation = c.armDeadline(payload)
 	}
 	if err := c.inner.WriteFrame(ctx, msgType, payload); err != nil {
@@ -997,6 +1013,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 		return errors.New("openai ws passthrough upstream connection does not support frame relay")
 	}
 	relayUpstreamFrameConn := &openAIWSPassthroughFirstOutputFrameConn{
+		qualityQueue: s.passiveQuality, qualityAccount: account,
 		inner:             upstreamFrameConn,
 		activeReadTimeout: s.openAIWSPassthroughIdleTimeout(),
 		deadlineChanged:   make(chan struct{}, 1),

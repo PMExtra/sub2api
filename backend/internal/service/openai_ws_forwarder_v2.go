@@ -342,6 +342,8 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 		return nil, err
 	}
 
+	_, qualityExplicit := payload["top_p"]
+	qualitySample := s.passiveQuality.sample(account, openAIWSPayloadString(payload, "model"), qualityExplicit || c != nil && c.GetBool(qualityExplicitKey), true)
 	if err := lease.WriteJSONWithContextTimeout(ctx, payload, s.openAIWSWriteTimeout()); err != nil {
 		lease.MarkBroken()
 		logOpenAIWSModeInfo(
@@ -613,6 +615,7 @@ readLoop:
 		}
 
 		eventType, eventResponseID, responseField := parseOpenAIWSEventEnvelope(message)
+		qualitySample.observe(message, eventType)
 		if eventType == "" {
 			continue
 		}

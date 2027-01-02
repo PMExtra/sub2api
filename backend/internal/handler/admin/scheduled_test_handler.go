@@ -19,24 +19,29 @@ func NewScheduledTestHandler(scheduledTestSvc *service.ScheduledTestService) *Sc
 	return &ScheduledTestHandler{scheduledTestSvc: scheduledTestSvc}
 }
 
+// Reject retired flags from stale clients before they can create a connectivity plan.
+type retiredQualityOptions struct {
+	QualityCheck       bool `json:"quality_check" binding:"isdefault"`
+	PauseOnDegradation bool `json:"pause_on_degradation" binding:"isdefault"`
+}
+
 type createScheduledTestPlanRequest struct {
-	QualityCheck       bool   `json:"quality_check"`
-	AccountID          int64  `json:"account_id" binding:"required"`
-	ModelID            string `json:"model_id"`
-	CronExpression     string `json:"cron_expression" binding:"required"`
-	Enabled            *bool  `json:"enabled"`
-	MaxResults         int    `json:"max_results"`
-	PauseOnDegradation *bool  `json:"pause_on_degradation"`
-	AutoRecover        *bool  `json:"auto_recover"`
+	retiredQualityOptions
+	AccountID      int64  `json:"account_id" binding:"required"`
+	ModelID        string `json:"model_id"`
+	CronExpression string `json:"cron_expression" binding:"required"`
+	Enabled        *bool  `json:"enabled"`
+	MaxResults     int    `json:"max_results"`
+	AutoRecover    *bool  `json:"auto_recover"`
 }
 
 type updateScheduledTestPlanRequest struct {
-	ModelID            string `json:"model_id"`
-	CronExpression     string `json:"cron_expression"`
-	Enabled            *bool  `json:"enabled"`
-	MaxResults         int    `json:"max_results"`
-	PauseOnDegradation *bool  `json:"pause_on_degradation"`
-	AutoRecover        *bool  `json:"auto_recover"`
+	retiredQualityOptions
+	ModelID        string `json:"model_id"`
+	CronExpression string `json:"cron_expression"`
+	Enabled        *bool  `json:"enabled"`
+	MaxResults     int    `json:"max_results"`
+	AutoRecover    *bool  `json:"auto_recover"`
 }
 
 // ListByAccount GET /admin/accounts/:id/scheduled-test-plans
@@ -64,13 +69,11 @@ func (h *ScheduledTestHandler) Create(c *gin.Context) {
 	}
 
 	plan := &service.ScheduledTestPlan{
-		AccountID:          req.AccountID,
-		QualityCheck:       req.QualityCheck,
-		PauseOnDegradation: req.PauseOnDegradation != nil && *req.PauseOnDegradation,
-		ModelID:            req.ModelID,
-		CronExpression:     req.CronExpression,
-		Enabled:            true,
-		MaxResults:         req.MaxResults,
+		AccountID:      req.AccountID,
+		ModelID:        req.ModelID,
+		CronExpression: req.CronExpression,
+		Enabled:        true,
+		MaxResults:     req.MaxResults,
 	}
 	if req.Enabled != nil {
 		plan.Enabled = *req.Enabled
@@ -107,9 +110,6 @@ func (h *ScheduledTestHandler) Update(c *gin.Context) {
 		return
 	}
 
-	if req.PauseOnDegradation != nil {
-		existing.PauseOnDegradation = *req.PauseOnDegradation
-	}
 	if req.ModelID != "" {
 		existing.ModelID = req.ModelID
 	}

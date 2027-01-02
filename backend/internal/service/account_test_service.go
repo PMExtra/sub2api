@@ -138,6 +138,9 @@ func normalizeGrokAccountTestMode(mode string) string {
 
 // AccountTestService handles account testing operations
 type AccountTestService struct {
+	qualityOps   *OpsService
+	qualityStore QualityRepository
+
 	qualityChecks             sync.Map // account ID -> in-flight check
 	accountRepo               AccountRepository
 	geminiTokenProvider       *GeminiTokenProvider
