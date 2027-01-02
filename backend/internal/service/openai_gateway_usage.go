@@ -543,7 +543,13 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		NativeCompactionV2:       input.NativeCompactionV2,
 	}
 	isVideoUsage := isGrokVideoUsageResult(result, billingModels)
-	if isVideoUsage {
+	if result.SeedancePricing != nil {
+		usageLog.VideoCount = result.VideoCount
+		usageLog.VideoResolution = optionalTrimmedStringPtr(result.VideoResolution)
+		if result.VideoDurationSeconds > 0 {
+			usageLog.VideoDurationSeconds = &result.VideoDurationSeconds
+		}
+	} else if isVideoUsage {
 		usageLog.VideoCount = result.VideoCount
 		usageLog.VideoResolution = optionalTrimmedStringPtr(NormalizeVideoBillingResolutionOrDefault(result.VideoResolution))
 		videoDurationSeconds := NormalizeVideoBillingDurationSecondsOrDefault(result.VideoDurationSeconds)
@@ -614,7 +620,9 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	}
 
 	// 计算账号统计定价费用（使用最终上游模型匹配自定义规则）
-	if apiKey.GroupID != nil {
+	if apiKey.GroupID != nil && result.SeedancePricing != nil {
+		usageLog.AccountStatsCost = s.seedanceStatsCost(ctx, *apiKey.GroupID, account.ID, result, tokens, cost.TotalCost)
+	} else if apiKey.GroupID != nil {
 		applyAccountStatsCostWithTurns(ctx, usageLog, s.channelService, s.billingService,
 			account.ID, *apiKey.GroupID, result.UpstreamModel, result.Model,
 			tokens, result.TurnUsages, cost.TotalCost, pricingAt,
@@ -720,6 +728,12 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageCost(
 		// 倍率与 image/video 按次口径一致：使用不含高峰因子的基础倍率
 		//（用户专属 > 分组 rate_multiplier > 系统默认），与分组表单的价格预览承诺一致。
 		return s.billingService.CalculateWebSearchCost(result.WebSearchCalls, webSearchPricePerCallFromAPIKey(apiKey), webSearchMultiplier), nil
+	}
+	if result != nil && result.SeedancePricing != nil {
+		return s.billingService.CalculateCostUnified(CostInput{
+			Ctx: ctx, Model: billingModel, Tokens: tokens, RateMultiplier: videoMultiplier, SizeTier: result.VideoResolution, HasVideoInput: result.HasVideoInput,
+			Resolver: s.resolver, Resolved: &ResolvedPricing{Mode: BillingModeVideoToken, channelPricing: result.SeedancePricing},
+		})
 	}
 	if isGrokVideoUsageResult(result, billingModels) {
 		if resolved := s.resolveOpenAIChannelPricing(ctx, billingModel, apiKey); resolved == nil || resolved.Mode != BillingModeToken {

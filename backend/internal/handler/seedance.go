@@ -48,13 +48,27 @@ func prepareSeedanceCompletionBilling(ctx context.Context, h *OpenAIGatewayHandl
 	if err != nil || pending == nil {
 		return nil
 	}
+	model := firstNonEmptyString(pending.BillingModel, pending.Model)
+	pricing, err := h.gatewayService.SeedancePricing(ctx, key, model)
+	if err != nil {
+		return nil
+	}
 	claimed, err := h.gatewayService.ClaimGrokVideoBilling(ctx, taskID, subject.UserID, key.ID)
 	if err != nil || !claimed {
 		return nil
 	}
 	merged := *result
 	merged.Model = pending.Model
-	merged.BillingModel = firstNonEmptyString(pending.BillingModel, pending.Model)
+	merged.BillingModel = model
+	if pricing != nil {
+		merged.SeedancePricing = pricing
+		merged.VideoCount = 1
+		merged.VideoResolution = firstNonEmptyString(result.VideoResolution, pending.VideoResolution, pricing.DefaultVideoResolution)
+		merged.HasVideoInput = pending.HasVideoInput
+		if merged.VideoDurationSeconds <= 0 {
+			merged.VideoDurationSeconds = pending.VideoDurationSeconds
+		}
+	}
 	merged.UpstreamModel = firstNonEmptyString(pending.UpstreamModel, result.UpstreamModel)
 	merged.RequestID = service.StableGrokVideoBillingRequestID(taskID)
 	merged.ResponseID = taskID

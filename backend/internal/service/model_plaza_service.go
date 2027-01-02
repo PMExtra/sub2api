@@ -214,7 +214,14 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 		g := groupEnt[gid]
 		for j := range pg.Models {
 			s.fillDisplayPricing(ctx, &pg.Models[j], g)
-			pg.Models[j].OfficialPricing = s.lookupOfficialPricing(ctx, pg.Models[j].Name, officialMemo)
+			m := &pg.Models[j]
+			if m.Pricing != nil && m.Pricing.BillingMode == BillingModeVideoToken {
+				if official := SeedanceOfficialPricing(m.Name); official != nil {
+					m.OfficialPricing = &PlazaOfficialPricing{Intervals: official.Intervals}
+				}
+			} else {
+				m.OfficialPricing = s.lookupOfficialPricing(ctx, m.Name, officialMemo)
+			}
 		}
 		out = append(out, *pg)
 	}
@@ -239,6 +246,10 @@ func (s *ModelPlazaService) fillDisplayPricing(ctx context.Context, m *PlazaMode
 		if groupPricing.BillingMode == BillingModeImage || groupPricing.BillingMode == BillingModePerRequest {
 			return
 		}
+	}
+	if p := seedancePricing(m.Name, m.Pricing); p != nil {
+		m.Pricing = p
+		return
 	}
 	if s.billingService != nil && s.resolver != nil {
 		sched, err := s.billingService.ResolveContextPricingSchedule(ctx, s.resolver, ContextPricingScheduleInput{

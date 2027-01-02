@@ -7,12 +7,19 @@ export type ChannelStatus = typeof CHANNEL_STATUS_ACTIVE | typeof CHANNEL_STATUS
 export const BILLING_MODE_TOKEN = 'token' as const
 export const BILLING_MODE_PER_REQUEST = 'per_request' as const
 export const BILLING_MODE_IMAGE = 'image' as const
+export const BILLING_MODE_VIDEO_TOKEN = 'video_token' as const
 export const BILLING_MODE_VIDEO = 'video' as const
+
+export function formatVideoTier(label: string, videoInput: string): string {
+  return label.endsWith(':video') ? label.slice(0, -6) + ' · ' + videoInput : label
+}
+
 export type BillingMode =
   | typeof BILLING_MODE_TOKEN
   | typeof BILLING_MODE_PER_REQUEST
   | typeof BILLING_MODE_IMAGE
   | typeof BILLING_MODE_VIDEO
+  | typeof BILLING_MODE_VIDEO_TOKEN
 
 /** Supported request reasoning effort levels, ordered from lowest to highest. */
 export const REASONING_EFFORT_LEVELS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const

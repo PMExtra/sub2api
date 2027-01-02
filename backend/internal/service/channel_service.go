@@ -799,6 +799,9 @@ func validatePricingTimePricing(pricing []ChannelModelPricing) error {
 func validateAccountStatsPricingRules(rules []AccountStatsPricingRule) error {
 	for i := range rules {
 		for _, pricing := range rules[i].Pricing {
+			if pricing.BillingMode == BillingModeVideoToken {
+				return infraerrors.BadRequest("ACCOUNT_STATS_VIDEO_TOKEN_UNSUPPORTED", "video_token is not supported in account stats rules")
+			}
 			if pricing.TimePricing != nil && len(pricing.TimePricing.Periods) > 0 {
 				return fmt.Errorf("account stats pricing rule #%d: %w", i+1,
 					infraerrors.BadRequest("ACCOUNT_STATS_TIME_PRICING_UNSUPPORTED", "account stats pricing does not support time pricing"))
@@ -828,6 +831,23 @@ func validatePricingBillingMode(pricing []ChannelModelPricing) error {
 }
 
 func checkBillingModeRequirements(p ChannelModelPricing) error {
+	if p.DefaultVideoResolution != "" && (p.BillingMode != BillingModeVideoToken || !seedanceResolution(p.DefaultVideoResolution)) {
+		return infraerrors.BadRequest("INVALID_DEFAULT_VIDEO_RESOLUTION", "invalid video_token default resolution")
+	}
+	if p.BillingMode == BillingModeVideoToken {
+		for _, m := range p.Models {
+			if strings.Contains(m, "*") {
+				continue
+			}
+			pricing := seedancePricing(m, &p)
+			if len(pricing.Intervals) > 0 && !hasSeedanceResolution(pricing, pricing.DefaultVideoResolution) {
+				return infraerrors.BadRequest("INVALID_DEFAULT_VIDEO_RESOLUTION", "missing default resolution price for "+m)
+			}
+			if len(pricing.Intervals) == 0 {
+				return infraerrors.BadRequest("BILLING_MODE_MISSING_PRICE", "no official video_token prices for "+m)
+			}
+		}
+	}
 	if p.BillingMode == BillingModePerRequest || p.BillingMode == BillingModeImage || p.BillingMode == BillingModeVideo {
 		if p.PerRequestPrice == nil && len(p.Intervals) == 0 {
 			return infraerrors.BadRequest(
@@ -876,6 +896,9 @@ func checkPricesNotNegative(p ChannelModelPricing) error {
 
 func checkIntervalsHavePrices(p ChannelModelPricing) error {
 	for _, iv := range p.Intervals {
+		if p.BillingMode == BillingModeVideoToken && iv.OutputPrice == nil {
+			return infraerrors.BadRequest("BILLING_MODE_MISSING_PRICE", "video_token tiers require output_price")
+		}
 		if iv.InputPrice == nil && iv.OutputPrice == nil &&
 			iv.CacheWritePrice == nil && iv.CacheWrite1hPrice == nil && iv.CacheWrite12hPrice == nil && iv.CacheReadPrice == nil &&
 			iv.PerRequestPrice == nil && iv.InputMultiplier == nil &&
